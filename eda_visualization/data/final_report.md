@@ -1,22 +1,55 @@
-# Rural Education Impact Dashboard — Enrollment & Attendance Report
+# Rural Education Impact Dashboard — Final Insight Report
 
 **Client:** Shiksha Sahyog Foundation  
 **Team:** Team-epsilon · EDA & Visualization (Reporting & Storytelling)  
-**Ticket:** `DA-0002-W5-01`  
+**Tickets Consolidated:** `DA-0002-W5-01`, `DA-0002-W5-02`, `DA-0002-W5-03`  
 **Generated:** 2026-12-21
 
-> **Note:** Generated from temporary synthetic sample data because Day 3 cleaned_enrollment.csv and cleaned_attendance.csv from data_analytics_pipeline/ are not yet in the repository. Re-run python src/main.py once the pipeline outputs are available.
+> **Note:** Generated from temporary synthetic sample data because Day 3 cleaned_enrollment.csv and cleaned_attendance.csv from data_analytics_pipeline/ are not yet in the repository. Re-run python src/main.py once the pipeline outputs are available. | Generated from temporary synthetic sample data because Day 3/4 cleaned_performance.csv and aggregated_metrics.csv from data_analytics_pipeline/ are not yet in the repository. Re-run python src/main.py --mode performance once the pipeline outputs are available.
 
-## Executive Summary
+## Introduction
+
+This report consolidates student **enrollment**, **monthly attendance**, and **academic performance** analyses for **Shiksha Sahyog Foundation**'s rural education programs. It combines outputs from the EDA & Visualization sprint tickets into a single stakeholder-ready deliverable so program leads and donors can track reach, engagement, learning outcomes, and priority areas for improvement.
+
+### Contents
+
+- [Executive Summary & Key Aggregated Metrics](#executive-summary--key-aggregated-metrics)
+- [1. Student Enrollment Analysis](#1-student-enrollment-analysis)
+- [2. Monthly Attendance Analysis](#2-monthly-attendance-analysis)
+- [3. Low-Attendance Schools](#3-low-attendance-schools-top-3-lowest)
+- [4. Key Takeaways](#4-key-takeaways)
+- [5. Student Performance Analysis](#5-student-performance-analysis-da-0002-w5-02)
+- [6. Summary & Strategic Recommendations](#6-summary--strategic-recommendations)
+- [Visualizations Index](#visualizations-index)
+
+---
+
+## Executive Summary & Key Aggregated Metrics
 
 | Metric | Value |
 | --- | --- |
-| Total Enrollments | 12 |
+| Total Enrollments (Cleaned Data) | 12 |
 | Unique Students | 12 |
-| Schools (Enrollment Data) | 4 |
+| Schools Covered (Enrollment) | 4 |
 | Attendance Period | 2023-01 to 2023-03 |
 | Overall Avg. Monthly Attendance Rate | 68.58% |
 | Overall Avg. Attended Hours / Record | 5.49 hrs |
+| Average Exam Score | 58.97% |
+| Overall Pass Rate (Unique Students) | 83.33% |
+| Overall Pass Rate (Exam Records) | 79.31% |
+| Total Enrollment (`aggregated_metrics.csv`) | 515 |
+| Mean School Attendance Hours (`aggregated_metrics.csv`) | 5.48 hrs |
+| Mean Reported Pass Rate (`aggregated_metrics.csv`) | 70.75% |
+| Attendance–Score Correlation (`r`) | `1.00` |
+
+### Key School KPIs (`aggregated_metrics.csv`)
+
+| School ID | Avg. Attendance Hours | Reported Pass Rate (%) | Enrollment Count |
+| --- | --- | --- | --- |
+| SCH01 | 6.94 | 92.00% | 150 |
+| SCH02 | 4.83 | 65.00% | 120 |
+| SCH03 | 3.83 | 42.00% | 110 |
+| SCH04 | 6.33 | 84.00% | 135 |
 
 ---
 
@@ -205,3 +238,26 @@
 - **Attendance–score relationship:** School attendance hours show a **positive** correlation with average exam scores (`r = 1.00`).
 
 <!-- PERFORMANCE_ANALYSIS_END -->
+
+---
+
+## 6. Summary & Strategic Recommendations
+
+Bringing enrollment, attendance, and assessment data together shows clear school-level and subject-level opportunities to improve rural student outcomes:
+
+- **1. Launch targeted attendance recovery programs:** Prioritize community outreach, parent check-ins, and transport/schedule barrier audits at the lowest-attendance schools (`SCH03` (47.92%), `SCH02` (60.42%), `SCH04` (79.17%)).
+- **2. Strengthen academic remediation for weak subjects:** Introduce focused tutoring, learning aids, and teacher coaching for **`English`** (lowest average at 49.62% (pass rate: 62.50%)), with extra focus on `SCH03` (37.00% avg. score).
+- **3. Replicate high-performing school practices & track KPIs jointly:** Because attendance hours show a **positive** relationship with exam scores (`r = 1.00`), document and scale engagement practices from `SCH01` (78.75% avg. score) while tracking `aggregated_metrics.csv` KPIs monthly for donor reporting.
+
+---
+
+## Visualizations Index
+
+| Visualization | Section | File | Status |
+| --- | --- | --- | --- |
+| Student Enrollment Breakdown | Section 1 — Enrollment | [enrollment_breakdown.png](charts/enrollment_breakdown.png) | Included |
+| Monthly Attendance Trend | Section 2 — Attendance | [attendance_trend.png](charts/attendance_trend.png) | Included |
+| Attendance Rate Heatmap | Section 2 — Attendance | [attendance_heatmap.png](charts/attendance_heatmap.png) | Included |
+| Exam Score Distribution | Section 5 — Performance | [performance_distribution.png](charts/performance_distribution.png) | Included |
+| School Performance Comparison | Section 5 — Performance | [school_performance_comparison.png](charts/school_performance_comparison.png) | Included |
+| Attendance vs. Exam Score Scatter | Section 5 — Performance | [attendance_vs_performance.png](charts/attendance_vs_performance.png) | Included |

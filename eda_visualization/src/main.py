@@ -1,4 +1,4 @@
-"""CLI entrypoint for EDA & Visualization (tickets DA-0002-W5-01 and DA-0002-W5-02)."""
+"""CLI entrypoint for EDA & Visualization (tickets DA-0002-W5-01, DA-0002-W5-02, DA-0002-W5-03)."""
 
 import argparse
 import sys
@@ -30,6 +30,7 @@ try:
     )
     from .visualize import (
         append_performance_report,
+        consolidate_final_report,
         create_attendance_heatmap,
         create_attendance_trend,
         create_attendance_vs_performance_scatter,
@@ -55,6 +56,7 @@ except ImportError:
     )
     from visualize import (
         append_performance_report,
+        consolidate_final_report,
         create_attendance_heatmap,
         create_attendance_trend,
         create_attendance_vs_performance_scatter,
@@ -183,17 +185,98 @@ def run_performance_pipeline(
     return {"report": saved_report, **charts}
 
 
+def run_consolidate_pipeline(
+    enrollment_path: Path = DEFAULT_ENROLLMENT_PATH,
+    attendance_path: Path = DEFAULT_ATTENDANCE_PATH,
+    performance_path: Path = DEFAULT_PERFORMANCE_PATH,
+    aggregated_metrics_path: Path = DEFAULT_AGGREGATED_METRICS_PATH,
+    output_dir: Path = DEFAULT_OUTPUT_DIR,
+    expected_daily_hours: float = DEFAULT_EXPECTED_DAILY_HOURS,
+    pass_threshold: float = DEFAULT_PASS_THRESHOLD,
+    top_n: int = 3,
+    low_exams_n: int = 3,
+    data_note: Optional[str] = None,
+) -> Dict[str, object]:
+    """Build or consolidate all findings and charts into one deliverable final_report.md."""
+    out_dir = Path(output_dir)
+    charts_dir = out_dir / "charts"
+    report_path = out_dir / "final_report.md"
+
+    all_inputs_exist = all(
+        Path(p).exists()
+        for p in (enrollment_path, attendance_path, performance_path, aggregated_metrics_path)
+    )
+    outputs: Dict[str, object] = {}
+    structured_metrics: Optional[Dict[str, object]] = None
+
+    if all_inputs_exist:
+        ea_outputs = run_pipeline(
+            enrollment_path=enrollment_path,
+            attendance_path=attendance_path,
+            output_dir=out_dir,
+            expected_daily_hours=expected_daily_hours,
+            top_n=top_n,
+            data_note=data_note,
+        )
+        perf_outputs = run_performance_pipeline(
+            performance_path=performance_path,
+            aggregated_metrics_path=aggregated_metrics_path,
+            output_dir=out_dir,
+            pass_threshold=pass_threshold,
+            low_exams_n=low_exams_n,
+            data_note=data_note,
+        )
+        outputs.update(ea_outputs)
+        outputs.update(perf_outputs)
+
+        # Build structured executive summary metrics from the fresh datasets.
+        enrollment_df, attendance_df = load_cleaned_data(enrollment_path, attendance_path)
+        perf_df, raw_metrics_df = load_performance_data(performance_path, aggregated_metrics_path)
+        monthly_att = compute_monthly_attendance(attendance_df, expected_daily_hours=expected_daily_hours)
+        school_comp = merge_attendance_and_performance(perf_df, raw_metrics_df)
+        corr: Optional[float] = None
+        if (
+            len(school_comp) >= 2
+            and school_comp["avg_attendance_hours"].nunique() >= 2
+            and school_comp["avg_score_pct"].nunique() >= 2
+        ):
+            corr_val = school_comp["avg_attendance_hours"].corr(school_comp["avg_score_pct"])
+            if corr_val == corr_val:
+                corr = round(float(corr_val), 2)
+
+        structured_metrics = {
+            "enrollment": compute_enrollment_stats(enrollment_df),
+            "monthly_attendance": monthly_att,
+            "school_summary": get_school_attendance_summary(monthly_att),
+            "lowest_schools": get_lowest_attendance_schools(monthly_att, top_n=top_n),
+            "performance": compute_performance_stats(perf_df, pass_threshold=pass_threshold, low_exams_n=low_exams_n),
+            "aggregated_metrics": filter_valid_aggregated_metrics(raw_metrics_df),
+            "attendance_score_correlation": corr,
+        }
+
+    consolidated_path, missing_charts = consolidate_final_report(
+        report_path=report_path,
+        charts_dir=charts_dir,
+        structured_metrics=structured_metrics,
+        data_note=data_note,
+    )
+    outputs["report"] = consolidated_path
+    if missing_charts:
+        outputs["missing_charts"] = missing_charts
+    return outputs
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the command-line argument parser."""
     parser = argparse.ArgumentParser(
         description=(
             "Generate enrollment, attendance, and performance insights, charts, "
-            "and final_report.md from cleaned CSV files."
+            "and a consolidated final_report.md from cleaned CSV files."
         )
     )
     parser.add_argument(
         "--mode",
-        choices=("auto", "enrollment-attendance", "performance", "all"),
+        choices=("auto", "enrollment-attendance", "performance", "all", "consolidate"),
         default="auto",
         help="Which analysis workflow to execute (default: auto)",
     )
@@ -269,7 +352,7 @@ def _resolve_mode(args: argparse.Namespace) -> str:
     has_perf_args = args.performance is not None or args.aggregated_metrics is not None
 
     if has_ea_args and has_perf_args:
-        return "all"
+        return "consolidate"
     if has_perf_args:
         return "performance"
     if has_ea_args:
@@ -278,9 +361,11 @@ def _resolve_mode(args: argparse.Namespace) -> str:
     has_default_ea = DEFAULT_ENROLLMENT_PATH.exists() and DEFAULT_ATTENDANCE_PATH.exists()
     has_default_perf = DEFAULT_PERFORMANCE_PATH.exists() and DEFAULT_AGGREGATED_METRICS_PATH.exists()
     if has_default_ea and has_default_perf:
-        return "all"
+        return "consolidate"
     if has_default_perf:
         return "performance"
+    if (Path(args.output_dir) / "final_report.md").exists() and not has_default_ea:
+        return "consolidate"
     return "enrollment-attendance"
 
 
@@ -288,11 +373,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Parse CLI arguments and run the requested EDA & Visualization workflow(s)."""
     args = build_parser().parse_args(argv)
     mode = _resolve_mode(args)
-    outputs: Dict[str, Path] = {}
+    outputs: Dict[str, object] = {}
 
     try:
-        if mode in ("enrollment-attendance", "all"):
-            ea_outputs = run_pipeline(
+        if mode in ("all", "consolidate"):
+            outputs = run_consolidate_pipeline(
+                enrollment_path=args.enrollment or DEFAULT_ENROLLMENT_PATH,
+                attendance_path=args.attendance or DEFAULT_ATTENDANCE_PATH,
+                performance_path=args.performance or DEFAULT_PERFORMANCE_PATH,
+                aggregated_metrics_path=args.aggregated_metrics or DEFAULT_AGGREGATED_METRICS_PATH,
+                output_dir=args.output_dir,
+                expected_daily_hours=args.expected_hours,
+                pass_threshold=args.pass_threshold,
+                top_n=args.top_n,
+                low_exams_n=args.low_exams_n,
+                data_note=args.data_note,
+            )
+        elif mode == "enrollment-attendance":
+            outputs = run_pipeline(
                 enrollment_path=args.enrollment or DEFAULT_ENROLLMENT_PATH,
                 attendance_path=args.attendance or DEFAULT_ATTENDANCE_PATH,
                 output_dir=args.output_dir,
@@ -300,10 +398,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 top_n=args.top_n,
                 data_note=args.data_note,
             )
-            outputs.update(ea_outputs)
-
-        if mode in ("performance", "all"):
-            perf_outputs = run_performance_pipeline(
+        elif mode == "performance":
+            outputs = run_performance_pipeline(
                 performance_path=args.performance or DEFAULT_PERFORMANCE_PATH,
                 aggregated_metrics_path=args.aggregated_metrics or DEFAULT_AGGREGATED_METRICS_PATH,
                 output_dir=args.output_dir,
@@ -311,14 +407,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 low_exams_n=args.low_exams_n,
                 data_note=args.data_note,
             )
-            outputs.update(perf_outputs)
     except (FileNotFoundError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
     print("EDA & Visualization report generated successfully:")
-    for label, path in outputs.items():
-        print(f"  - {label}: {path}")
+    for label, value in outputs.items():
+        if label == "missing_charts":
+            print(f"  - warning (missing charts): {', '.join(value)}")
+        else:
+            print(f"  - {label}: {value}")
     return 0
 
 

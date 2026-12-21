@@ -1,9 +1,10 @@
 """Chart generation and Markdown insight reporting for EDA & Visualization."""
 
 import os
+import re
 from datetime import date
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Union
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import matplotlib
 
@@ -977,3 +978,455 @@ def append_performance_report(
 
     report_path.write_text(updated, encoding="utf-8")
     return report_path
+
+
+EXPECTED_REPORT_CHARTS: Tuple[Tuple[str, str, str], ...] = (
+    ("Student Enrollment Breakdown", "Section 1 — Enrollment", "enrollment_breakdown.png"),
+    ("Monthly Attendance Trend", "Section 2 — Attendance", "attendance_trend.png"),
+    ("Attendance Rate Heatmap", "Section 2 — Attendance", "attendance_heatmap.png"),
+    ("Exam Score Distribution", "Section 5 — Performance", "performance_distribution.png"),
+    ("School Performance Comparison", "Section 5 — Performance", "school_performance_comparison.png"),
+    ("Attendance vs. Exam Score Scatter", "Section 5 — Performance", "attendance_vs_performance.png"),
+)
+
+
+def _extract_markdown_table(text: str, heading: str) -> List[Dict[str, str]]:
+    """Parse the first GitHub-flavored Markdown table under a given heading."""
+    idx = text.find(heading)
+    if idx == -1:
+        return []
+
+    lines = text[idx + len(heading) :].splitlines()
+    table_lines: List[str] = []
+    started = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            break
+        if stripped.startswith("|") and stripped.endswith("|"):
+            table_lines.append(stripped)
+            started = True
+        elif started:
+            break
+
+    if len(table_lines) < 3:
+        return []
+
+    headers = [cell.strip() for cell in table_lines[0].strip("|").split("|")]
+    rows: List[Dict[str, str]] = []
+    for row_line in table_lines[2:]:
+        cells = [cell.strip() for cell in row_line.strip("|").split("|")]
+        if len(cells) == len(headers):
+            rows.append(dict(zip(headers, cells)))
+    return rows
+
+
+def _extract_section_body(text: str, start_heading: str, end_markers: Sequence[str]) -> str:
+    """Extract a markdown slice starting at start_heading up to the first matching marker."""
+    start_idx = text.find(start_heading)
+    if start_idx == -1:
+        return ""
+    body = text[start_idx:]
+    end_positions = [body.find(marker) for marker in end_markers if body.find(marker) > 0]
+    if end_positions:
+        body = body[: min(end_positions)]
+    return body.strip()
+
+
+def _parse_float(value: object) -> Optional[float]:
+    """Safely parse a numeric string that may include % or hrs suffixes."""
+    if value is None:
+        return None
+    match = re.search(r"-?\d+(?:\.\d+)?", str(value))
+    return float(match.group(0)) if match else None
+
+
+def _build_executive_metrics(
+    report_text: str,
+    structured_metrics: Optional[Dict[str, object]] = None,
+) -> Dict[str, object]:
+    """Collect unified program KPIs from structured metrics or existing report tables."""
+    summary: Dict[str, object] = {
+        "total_enrollments": "N/A",
+        "unique_students": "N/A",
+        "school_count": "N/A",
+        "attendance_period": "N/A",
+        "overall_attendance_rate": "N/A",
+        "overall_avg_hours": "N/A",
+        "avg_exam_score": "N/A",
+        "student_pass_rate": "N/A",
+        "record_pass_rate": "N/A",
+        "agg_total_enrollment": None,
+        "agg_mean_hours": None,
+        "agg_mean_pass_rate": None,
+        "lowest_school_id": None,
+        "lowest_school_rate": None,
+        "lowest_schools_list": [],
+        "lowest_exam_name": None,
+        "lowest_exam_score": None,
+        "lowest_exam_pass_rate": None,
+        "best_perf_school_id": None,
+        "best_perf_school_score": None,
+        "worst_perf_school_id": None,
+        "worst_perf_school_score": None,
+        "correlation": None,
+        "agg_rows": [],
+    }
+
+    if structured_metrics:
+        en = structured_metrics.get("enrollment") or {}
+        ma = structured_metrics.get("monthly_attendance")
+        ss = structured_metrics.get("school_summary")
+        ls = structured_metrics.get("lowest_schools")
+        perf = structured_metrics.get("performance") or {}
+        agg_df = structured_metrics.get("aggregated_metrics")
+
+        if en:
+            summary["total_enrollments"] = str(en["total_enrollments"])
+            summary["unique_students"] = str(en["unique_students"])
+            summary["school_count"] = str(en["school_count"])
+        if ma is not None and not ma.empty:
+            summary["attendance_period"] = f"{ma['year_month'].min()} to {ma['year_month'].max()}"
+            summary["overall_avg_hours"] = f"{ma['avg_attended_hours'].mean():.2f} hrs"
+        if ss is not None and not ss.empty:
+            summary["overall_attendance_rate"] = f"{ss['avg_monthly_attendance_rate'].mean():.2f}%"
+        if ls is not None and not ls.empty:
+            summary["lowest_school_id"] = str(ls.iloc[0]["school_id"])
+            summary["lowest_school_rate"] = float(ls.iloc[0]["avg_monthly_attendance_rate"])
+            summary["lowest_schools_list"] = [
+                f"`{r['school_id']}` ({float(r['avg_monthly_attendance_rate']):.1f}%)"
+                for _, r in ls.iterrows()
+            ]
+        if perf:
+            summary["avg_exam_score"] = f"{perf['avg_score_pct']:.2f}%"
+            summary["student_pass_rate"] = f"{perf['student_pass_rate']:.2f}%"
+            summary["record_pass_rate"] = f"{perf['record_pass_rate']:.2f}%"
+            low_exams = perf.get("lowest_exams")
+            if low_exams is not None and not low_exams.empty:
+                summary["lowest_exam_name"] = str(low_exams.iloc[0]["exam_name"])
+                summary["lowest_exam_score"] = float(low_exams.iloc[0]["avg_score_pct"])
+                summary["lowest_exam_pass_rate"] = float(low_exams.iloc[0]["pass_rate_pct"])
+            by_school = perf.get("by_school")
+            if by_school is not None and not by_school.empty:
+                summary["best_perf_school_id"] = str(by_school.iloc[0]["school_id"])
+                summary["best_perf_school_score"] = float(by_school.iloc[0]["avg_score_pct"])
+                summary["worst_perf_school_id"] = str(by_school.iloc[-1]["school_id"])
+                summary["worst_perf_school_score"] = float(by_school.iloc[-1]["avg_score_pct"])
+        if agg_df is not None and not agg_df.empty:
+            summary["agg_total_enrollment"] = int(round(float(agg_df["enrollment_count"].sum())))
+            summary["agg_mean_hours"] = round(float(agg_df["avg_attendance_hours"].mean()), 2)
+            summary["agg_mean_pass_rate"] = round(float(agg_df["pass_rate_pct"].mean()), 2)
+            summary["agg_rows"] = [
+                {
+                    "School ID": str(r["school_id"]),
+                    "Avg. Attendance Hours": f"{float(r['avg_attendance_hours']):.2f}",
+                    "Reported Pass Rate (%)": f"{float(r['pass_rate_pct']):.2f}%",
+                    "Enrollment Count": f"{int(round(float(r['enrollment_count'])))}",
+                }
+                for _, r in agg_df.iterrows()
+            ]
+        summary["correlation"] = structured_metrics.get("attendance_score_correlation")
+        return summary
+
+    # Fallback: parse values from the existing final_report.md tables.
+    exec_rows = _extract_markdown_table(report_text, "## Executive Summary")
+    exec_map = {r.get("Metric", ""): r.get("Value", "") for r in exec_rows}
+    summary["total_enrollments"] = exec_map.get("Total Enrollments", "N/A")
+    summary["unique_students"] = exec_map.get("Unique Students", "N/A")
+    summary["school_count"] = exec_map.get("Schools (Enrollment Data)", "N/A")
+    summary["attendance_period"] = exec_map.get("Attendance Period", "N/A")
+    summary["overall_attendance_rate"] = exec_map.get("Overall Avg. Monthly Attendance Rate", "N/A")
+    summary["overall_avg_hours"] = exec_map.get("Overall Avg. Attended Hours / Record", "N/A")
+
+    low_school_rows = _extract_markdown_table(report_text, "## 3. Low-Attendance Schools")
+    if low_school_rows:
+        summary["lowest_school_id"] = low_school_rows[0].get("School ID")
+        summary["lowest_school_rate"] = _parse_float(low_school_rows[0].get("Avg. Monthly Attendance Rate (%)"))
+        summary["lowest_schools_list"] = [
+            f"`{r.get('School ID')}` ({r.get('Avg. Monthly Attendance Rate (%)')})"
+            for r in low_school_rows
+            if r.get("School ID")
+        ]
+
+    perf_rows = _extract_markdown_table(report_text, "### Performance Summary & Pass Rate")
+    perf_map = {r.get("Metric", ""): r.get("Value", "") for r in perf_rows}
+    summary["avg_exam_score"] = perf_map.get("Average Exam Score", "N/A")
+    summary["student_pass_rate"] = perf_map.get("Overall Pass Rate (Unique Students)", "N/A").split(" ")[0]
+    summary["record_pass_rate"] = perf_map.get("Overall Pass Rate (Exam Records)", "N/A").split(" ")[0]
+
+    low_exam_rows = _extract_markdown_table(report_text, "### Lowest-Scoring Exams / Subjects")
+    if low_exam_rows:
+        summary["lowest_exam_name"] = low_exam_rows[0].get("Exam / Subject")
+        summary["lowest_exam_score"] = _parse_float(low_exam_rows[0].get("Avg. Score (%)"))
+        summary["lowest_exam_pass_rate"] = _parse_float(low_exam_rows[0].get("Pass Rate (%)"))
+
+    school_perf_rows = _extract_markdown_table(report_text, "### Average Performance by School")
+    if school_perf_rows:
+        summary["best_perf_school_id"] = school_perf_rows[0].get("School ID")
+        summary["best_perf_school_score"] = _parse_float(school_perf_rows[0].get("Avg. Score (%)"))
+        summary["worst_perf_school_id"] = school_perf_rows[-1].get("School ID")
+        summary["worst_perf_school_score"] = _parse_float(school_perf_rows[-1].get("Avg. Score (%)"))
+
+    agg_rows = _extract_markdown_table(report_text, "### Aggregated Metrics Overview")
+    if agg_rows:
+        summary["agg_rows"] = agg_rows
+        enroll_vals = [_parse_float(r.get("Enrollment Count")) for r in agg_rows]
+        hour_vals = [_parse_float(r.get("Avg. Attendance Hours")) for r in agg_rows]
+        pass_vals = [_parse_float(r.get("Reported Pass Rate (%)")) for r in agg_rows]
+        valid_enroll = [v for v in enroll_vals if v is not None]
+        valid_hours = [v for v in hour_vals if v is not None]
+        valid_pass = [v for v in pass_vals if v is not None]
+        if valid_enroll:
+            summary["agg_total_enrollment"] = int(round(sum(valid_enroll)))
+        if valid_hours:
+            summary["agg_mean_hours"] = round(sum(valid_hours) / len(valid_hours), 2)
+        if valid_pass:
+            summary["agg_mean_pass_rate"] = round(sum(valid_pass) / len(valid_pass), 2)
+
+    corr_match = re.search(r"Pearson correlation \(`r`\):\*\*\s*`(-?\d+(?:\.\d+)?)`", report_text)
+    if corr_match:
+        summary["correlation"] = float(corr_match.group(1))
+
+    return summary
+
+
+def consolidate_final_report(
+    report_path: Optional[Path] = None,
+    charts_dir: Optional[Path] = None,
+    structured_metrics: Optional[Dict[str, object]] = None,
+    data_note: Optional[str] = None,
+) -> Tuple[Path, List[str]]:
+    """Consolidate enrollment, attendance, and performance sections into one final_report.md.
+
+    Returns ``(report_path, missing_chart_filenames)``.
+    """
+    target_path = Path(report_path) if report_path is not None else DEFAULT_OUTPUT_DIR / "final_report.md"
+    target_charts_dir = Path(charts_dir) if charts_dir is not None else target_path.parent / "charts"
+
+    if not target_path.exists():
+        raise FileNotFoundError(
+            f"Cannot consolidate missing report: {target_path}. "
+            "Run enrollment/attendance and performance steps first or pass all 4 CSV paths."
+        )
+
+    existing_text = target_path.read_text(encoding="utf-8")
+
+    # Preserve any sample-data warning banner already present if none was supplied explicitly.
+    inherited_notes: List[str] = []
+    if data_note:
+        inherited_notes.append(data_note)
+    else:
+        for match in re.findall(r"> \*\*Note:\*\* (.+)", existing_text):
+            cleaned = match.strip()
+            if cleaned not in inherited_notes:
+                inherited_notes.append(cleaned)
+
+    metrics = _build_executive_metrics(existing_text, structured_metrics=structured_metrics)
+
+    # Extract body sections cleanly without duplicating previous ticket headers or recommendations.
+    ea_body = _extract_section_body(
+        existing_text,
+        "## 1. Student Enrollment Analysis",
+        (PERFORMANCE_SECTION_START, "## 5. Student Performance Analysis", "## 6. Summary & Strategic Recommendations"),
+    )
+    perf_body = _extract_section_body(
+        existing_text,
+        "## 5. Student Performance Analysis",
+        (PERFORMANCE_SECTION_END, "## 6. Summary & Strategic Recommendations", "## Visualizations Index"),
+    )
+
+    # Verify all expected charts on disk and build a reference index.
+    missing_charts: List[str] = []
+    chart_index_lines = [
+        "| Visualization | Section | File | Status |",
+        "| --- | --- | --- | --- |",
+    ]
+    for title, section_label, filename in EXPECTED_REPORT_CHARTS:
+        candidate = target_charts_dir / filename
+        rel_link = _relative_chart_link(candidate, target_path.parent)
+        if candidate.exists() and candidate.stat().st_size > 0:
+            chart_index_lines.append(f"| {title} | {section_label} | [{filename}]({rel_link}) | Included |")
+        else:
+            missing_charts.append(filename)
+            chart_index_lines.append(f"| {title} | {section_label} | `{rel_link}` | Missing |")
+
+    # Build 3 concrete, data-backed strategic recommendations (Extension — AC 6).
+    recommendations: List[str] = []
+    if metrics["lowest_schools_list"]:
+        schools_str = ", ".join(metrics["lowest_schools_list"])
+        recommendations.append(
+            f"**1. Launch targeted attendance recovery programs:** Prioritize community outreach, "
+            f"parent check-ins, and transport/schedule barrier audits at the lowest-attendance schools "
+            f"({schools_str})."
+        )
+    else:
+        recommendations.append(
+            "**1. Launch targeted attendance recovery programs:** Monitor monthly school attendance "
+            "rates closely and intervene early whenever a school falls below program benchmarks."
+        )
+
+    if metrics["lowest_exam_name"] and metrics["lowest_exam_score"] is not None:
+        subject = metrics["lowest_exam_name"]
+        avg_s = metrics["lowest_exam_score"]
+        pass_s = (
+            f" (pass rate: {metrics['lowest_exam_pass_rate']:.2f}%)"
+            if metrics["lowest_exam_pass_rate"] is not None
+            else ""
+        )
+        school_clause = (
+            f", with extra focus on `{metrics['worst_perf_school_id']}` "
+            f"({metrics['worst_perf_school_score']:.2f}% avg. score)"
+            if metrics["worst_perf_school_id"] and metrics["worst_perf_school_score"] is not None
+            else ""
+        )
+        recommendations.append(
+            f"**2. Strengthen academic remediation for weak subjects:** Introduce focused tutoring, "
+            f"learning aids, and teacher coaching for **`{subject}`** (lowest average at {avg_s:.2f}%{pass_s}){school_clause}."
+        )
+    else:
+        recommendations.append(
+            "**2. Strengthen academic remediation for weak subjects:** Direct tutoring and learning "
+            "materials toward the lowest-scoring exams and underperforming schools each term."
+        )
+
+    if metrics["best_perf_school_id"] and metrics["correlation"] is not None:
+        r_val = float(metrics["correlation"])
+        relation = "positive" if r_val > 0.1 else ("negative" if r_val < -0.1 else "weak")
+        recommendations.append(
+            f"**3. Replicate high-performing school practices & track KPIs jointly:** Because attendance "
+            f"hours show a **{relation}** relationship with exam scores (`r = {r_val:.2f}`), document and "
+            f"scale engagement practices from `{metrics['best_perf_school_id']}` "
+            f"({metrics['best_perf_school_score']:.2f}% avg. score) while tracking `aggregated_metrics.csv` "
+            f"KPIs monthly for donor reporting."
+        )
+    else:
+        recommendations.append(
+            "**3. Standardize KPI monitoring for donor reporting:** Refresh this consolidated report "
+            "automatically after each pipeline cycle to track enrollment, attendance, and pass rates together."
+        )
+
+    # Assemble unified deliverable final_report.md.
+    lines: List[str] = [
+        "# Rural Education Impact Dashboard — Final Insight Report",
+        "",
+        "**Client:** Shiksha Sahyog Foundation  ",
+        "**Team:** Team-epsilon · EDA & Visualization (Reporting & Storytelling)  ",
+        "**Tickets Consolidated:** `DA-0002-W5-01`, `DA-0002-W5-02`, `DA-0002-W5-03`  ",
+        f"**Generated:** {date.today().isoformat()}",
+        "",
+    ]
+
+    if inherited_notes:
+        lines.extend([f"> **Note:** {' | '.join(inherited_notes)}", ""])
+
+    lines.extend(
+        [
+            "## Introduction",
+            "",
+            (
+                "This report consolidates student **enrollment**, **monthly attendance**, and "
+                "**academic performance** analyses for **Shiksha Sahyog Foundation**'s rural education "
+                "programs. It combines outputs from the EDA & Visualization sprint tickets into a single "
+                "stakeholder-ready deliverable so program leads and donors can track reach, engagement, "
+                "learning outcomes, and priority areas for improvement."
+            ),
+            "",
+            "### Contents",
+            "",
+            "- [Executive Summary & Key Aggregated Metrics](#executive-summary--key-aggregated-metrics)",
+            "- [1. Student Enrollment Analysis](#1-student-enrollment-analysis)",
+            "- [2. Monthly Attendance Analysis](#2-monthly-attendance-analysis)",
+            "- [3. Low-Attendance Schools](#3-low-attendance-schools-top-3-lowest)",
+            "- [4. Key Takeaways](#4-key-takeaways)",
+            "- [5. Student Performance Analysis](#5-student-performance-analysis-da-0002-w5-02)",
+            "- [6. Summary & Strategic Recommendations](#6-summary--strategic-recommendations)",
+            "- [Visualizations Index](#visualizations-index)",
+            "",
+            "---",
+            "",
+            "## Executive Summary & Key Aggregated Metrics",
+            "",
+            "| Metric | Value |",
+            "| --- | --- |",
+            f"| Total Enrollments (Cleaned Data) | {metrics['total_enrollments']} |",
+            f"| Unique Students | {metrics['unique_students']} |",
+            f"| Schools Covered (Enrollment) | {metrics['school_count']} |",
+            f"| Attendance Period | {metrics['attendance_period']} |",
+            f"| Overall Avg. Monthly Attendance Rate | {metrics['overall_attendance_rate']} |",
+            f"| Overall Avg. Attended Hours / Record | {metrics['overall_avg_hours']} |",
+            f"| Average Exam Score | {metrics['avg_exam_score']} |",
+            f"| Overall Pass Rate (Unique Students) | {metrics['student_pass_rate']} |",
+            f"| Overall Pass Rate (Exam Records) | {metrics['record_pass_rate']} |",
+        ]
+    )
+
+    if metrics["agg_total_enrollment"] is not None:
+        lines.append(f"| Total Enrollment (`aggregated_metrics.csv`) | {metrics['agg_total_enrollment']} |")
+    if metrics["agg_mean_hours"] is not None:
+        lines.append(f"| Mean School Attendance Hours (`aggregated_metrics.csv`) | {metrics['agg_mean_hours']:.2f} hrs |")
+    if metrics["agg_mean_pass_rate"] is not None:
+        lines.append(f"| Mean Reported Pass Rate (`aggregated_metrics.csv`) | {metrics['agg_mean_pass_rate']:.2f}% |")
+    if metrics["correlation"] is not None:
+        lines.append(f"| Attendance–Score Correlation (`r`) | `{float(metrics['correlation']):.2f}` |")
+
+    if metrics["agg_rows"]:
+        lines.extend(
+            [
+                "",
+                "### Key School KPIs (`aggregated_metrics.csv`)",
+                "",
+                "| School ID | Avg. Attendance Hours | Reported Pass Rate (%) | Enrollment Count |",
+                "| --- | --- | --- | --- |",
+            ]
+        )
+        for row in metrics["agg_rows"]:
+            lines.append(
+                f"| {row.get('School ID', '')} | {row.get('Avg. Attendance Hours', '')} | "
+                f"{row.get('Reported Pass Rate (%)', '')} | {row.get('Enrollment Count', '')} |"
+            )
+
+    if ea_body:
+        lines.extend(["", "---", "", ea_body])
+
+    if perf_body:
+        lines.extend(["", PERFORMANCE_SECTION_START, "---", "", perf_body, "", PERFORMANCE_SECTION_END])
+
+    lines.extend(
+        [
+            "",
+            "---",
+            "",
+            "## 6. Summary & Strategic Recommendations",
+            "",
+            (
+                "Bringing enrollment, attendance, and assessment data together shows clear school-level "
+                "and subject-level opportunities to improve rural student outcomes:"
+            ),
+            "",
+        ]
+    )
+    for rec in recommendations:
+        lines.append(f"- {rec}")
+
+    lines.extend(
+        [
+            "",
+            "---",
+            "",
+            "## Visualizations Index",
+            "",
+            *chart_index_lines,
+            "",
+        ]
+    )
+
+    if missing_charts:
+        lines.extend(
+            [
+                f"> **Warning:** Missing chart file(s): {', '.join(f'`{name}`' for name in missing_charts)}. Re-run with `--mode all` to regenerate.",
+                "",
+            ]
+        )
+
+    target_path.write_text("\n".join(lines), encoding="utf-8")
+    return target_path, missing_charts
