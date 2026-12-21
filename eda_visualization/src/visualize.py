@@ -17,15 +17,22 @@ import seaborn as sns
 try:
     from .explore import (
         DEFAULT_EXPECTED_DAILY_HOURS,
+        DEFAULT_PASS_THRESHOLD,
         compute_enrollment_stats,
         compute_monthly_attendance,
+        filter_valid_performance,
     )
 except ImportError:
     from explore import (
         DEFAULT_EXPECTED_DAILY_HOURS,
+        DEFAULT_PASS_THRESHOLD,
         compute_enrollment_stats,
         compute_monthly_attendance,
+        filter_valid_performance,
     )
+
+PERFORMANCE_SECTION_START = "<!-- PERFORMANCE_ANALYSIS_START -->"
+PERFORMANCE_SECTION_END = "<!-- PERFORMANCE_ANALYSIS_END -->"
 
 sns.set_theme(style="whitegrid", palette="deep")
 
@@ -540,4 +547,433 @@ def generate_insight_report(
     lines.append("")
 
     report_path.write_text("\n".join(lines), encoding="utf-8")
+    return report_path
+
+
+def create_performance_distribution(
+    data: Union[pd.DataFrame, Dict[str, object]],
+    output_dir: Optional[Path] = None,
+    filename: str = "performance_distribution.png",
+    pass_threshold: float = DEFAULT_PASS_THRESHOLD,
+) -> Path:
+    """Generate a histogram of exam score percentages.
+
+    Accepts either a raw cleaned performance DataFrame or the stats dict
+    returned by ``compute_performance_stats``.
+    """
+    if isinstance(data, dict):
+        scores_df = data["valid_df"]
+        threshold = float(data.get("pass_threshold", pass_threshold))
+    else:
+        scores_df = filter_valid_performance(data)
+        threshold = float(pass_threshold)
+
+    charts_dir = _ensure_dir(output_dir if output_dir is not None else DEFAULT_OUTPUT_DIR / "charts")
+    chart_path = charts_dir / filename
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    if scores_df.empty:
+        ax.text(0.5, 0.5, "No Performance Data", ha="center", va="center", fontsize=12)
+        ax.set_title("Distribution of Student Exam Scores (%)")
+        ax.axis("off")
+    else:
+        show_kde = scores_df["score_pct"].nunique() > 1
+        bins = min(10, max(5, int(scores_df["score_pct"].nunique())))
+        sns.histplot(
+            data=scores_df,
+            x="score_pct",
+            bins=bins,
+            kde=show_kde,
+            color="#2E6F95",
+            edgecolor="white",
+            ax=ax,
+        )
+        mean_score = float(scores_df["score_pct"].mean())
+        ax.axvline(
+            threshold,
+            color="#C44E52",
+            linestyle="--",
+            linewidth=2,
+            label=f"Pass Threshold ({threshold:g}%)",
+        )
+        ax.axvline(
+            mean_score,
+            color="#2CA02C",
+            linestyle="-.",
+            linewidth=2,
+            label=f"Mean Score ({mean_score:.1f}%)",
+        )
+        ax.set_title("Distribution of Student Exam Scores (%)", fontsize=13, fontweight="bold")
+        ax.set_xlabel("Exam Score (%)")
+        ax.set_ylabel("Number of Exam Records")
+        ax.set_xlim(0, 105)
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.legend()
+
+    plt.tight_layout()
+    fig.savefig(chart_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return chart_path
+
+
+def create_school_performance_comparison(
+    school_performance_df: pd.DataFrame,
+    output_dir: Optional[Path] = None,
+    filename: str = "school_performance_comparison.png",
+    pass_threshold: float = DEFAULT_PASS_THRESHOLD,
+) -> Path:
+    """Generate a bar chart comparing average exam performance across schools."""
+    charts_dir = _ensure_dir(output_dir if output_dir is not None else DEFAULT_OUTPUT_DIR / "charts")
+    chart_path = charts_dir / filename
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    if school_performance_df.empty:
+        ax.text(0.5, 0.5, "No School Performance Data", ha="center", va="center", fontsize=12)
+        ax.set_title("Average Exam Score (%) by School")
+        ax.axis("off")
+    else:
+        ordered = school_performance_df.sort_values(
+            by=["avg_score_pct", "school_id"],
+            ascending=[False, True],
+        )
+        colors = [
+            "#3B9A9C" if float(v) >= pass_threshold else "#E07A5F"
+            for v in ordered["avg_score_pct"]
+        ]
+        bars = ax.bar(ordered["school_id"].astype(str), ordered["avg_score_pct"], color=colors, edgecolor="white")
+        ax.axhline(
+            pass_threshold,
+            color="#C44E52",
+            linestyle="--",
+            linewidth=1.8,
+            label=f"Pass Threshold ({pass_threshold:g}%)",
+        )
+        for bar in bars:
+            height = bar.get_height()
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                height + 1.2,
+                f"{height:.1f}%",
+                ha="center",
+                va="bottom",
+                fontsize=9,
+                bbox={"boxstyle": "round,pad=0.12", "facecolor": "white", "edgecolor": "none", "alpha": 0.85},
+            )
+        ax.set_title("Average Exam Performance by School", fontsize=13, fontweight="bold")
+        ax.set_xlabel("School ID")
+        ax.set_ylabel("Average Exam Score (%)")
+        ax.set_ylim(0, 108)
+        ax.legend()
+
+    plt.tight_layout()
+    fig.savefig(chart_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return chart_path
+
+
+def create_attendance_vs_performance_scatter(
+    merged_df: pd.DataFrame,
+    output_dir: Optional[Path] = None,
+    filename: str = "attendance_vs_performance.png",
+) -> Path:
+    """Generate a scatter plot of attendance hours vs. average exam scores per school."""
+    charts_dir = _ensure_dir(output_dir if output_dir is not None else DEFAULT_OUTPUT_DIR / "charts")
+    chart_path = charts_dir / filename
+
+    fig, ax = plt.subplots(figsize=(9, 5.5))
+    if merged_df.empty:
+        ax.text(0.5, 0.5, "No Matching School Data", ha="center", va="center", fontsize=12)
+        ax.set_title("Attendance Hours vs. Average Exam Score")
+        ax.axis("off")
+    else:
+        x = merged_df["avg_attendance_hours"].astype(float)
+        y = merged_df["avg_score_pct"].astype(float)
+        ax.scatter(
+            x,
+            y,
+            s=110,
+            color="#2E6F95",
+            edgecolors="white",
+            linewidth=1.2,
+            zorder=3,
+        )
+
+        for _, row in merged_df.iterrows():
+            ax.annotate(
+                str(row["school_id"]),
+                (float(row["avg_attendance_hours"]), float(row["avg_score_pct"])),
+                textcoords="offset points",
+                xytext=(0, 10),
+                ha="center",
+                fontsize=9,
+                fontweight="bold",
+                bbox={"boxstyle": "round,pad=0.15", "facecolor": "white", "edgecolor": "none", "alpha": 0.85},
+            )
+
+        title = "Attendance Hours vs. Average Exam Score by School"
+        if len(merged_df) >= 2 and x.nunique() >= 2 and y.nunique() >= 2:
+            corr = float(x.corr(y))
+            var_x = float(((x - x.mean()) ** 2).sum())
+            if var_x > 0:
+                slope = float(((x - x.mean()) * (y - y.mean())).sum() / var_x)
+                intercept = float(y.mean() - slope * x.mean())
+                x_line = pd.Series([float(x.min()), float(x.max())])
+                ax.plot(
+                    x_line,
+                    slope * x_line + intercept,
+                    color="#E07A5F",
+                    linestyle="--",
+                    linewidth=1.8,
+                    label=f"Trend Line (r = {corr:.2f})",
+                )
+                ax.legend()
+            title = f"{title} (r = {corr:.2f})"
+
+        ax.set_title(title, fontsize=13, fontweight="bold")
+        ax.set_xlabel("Average Attendance Hours (from aggregated_metrics.csv)")
+        ax.set_ylabel("Average Exam Score (%)")
+        x_pad = max(0.3, (float(x.max()) - float(x.min())) * 0.18) if len(x) > 1 else 0.5
+        ax.set_xlim(max(0.0, float(x.min()) - x_pad), float(x.max()) + x_pad)
+        ax.set_ylim(0, 105)
+
+    plt.tight_layout()
+    fig.savefig(chart_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return chart_path
+
+
+def append_performance_report(
+    charts: Dict[str, Path],
+    metrics: Dict[str, object],
+    output_path: Optional[Path] = None,
+) -> Path:
+    """Append (or idempotently update) the DA-0002-W5-02 section in final_report.md."""
+    report_path = Path(output_path) if output_path is not None else DEFAULT_OUTPUT_DIR / "final_report.md"
+    _ensure_dir(report_path.parent)
+
+    perf = metrics["performance"]
+    school_comparison = metrics["school_comparison"]
+    agg_metrics = metrics["aggregated_metrics"]
+    correlation = metrics.get("attendance_score_correlation")
+    data_note = metrics.get("data_note")
+
+    threshold = float(perf["pass_threshold"])
+    low_exams = perf["lowest_exams"]
+    by_exam = perf["by_exam"]
+    by_school = perf["by_school"]
+
+    section_lines: List[str] = [
+        PERFORMANCE_SECTION_START,
+        "---",
+        "",
+        "## 5. Student Performance Analysis (`DA-0002-W5-02`)",
+        "",
+        f"**Ticket:** `DA-0002-W5-02` · **Updated:** {date.today().isoformat()}",
+        "",
+    ]
+
+    if data_note:
+        section_lines.extend([f"> **Note:** {data_note}", ""])
+
+    section_lines.extend(
+        [
+            (
+                f"> **Methodology:** Normalized score is `(score / max_score) * 100`. "
+                f"Pass rate uses a configurable threshold of **{threshold:g}%** because "
+                f"`cleaned_performance.csv` does not include an explicit pass/fail column."
+            ),
+            "",
+        ]
+    )
+
+    if perf["invalid_rows"] > 0:
+        section_lines.extend(
+            [
+                f"- _Skipped {perf['invalid_rows']} performance row(s) with missing fields, non-positive max score, or out-of-range score._",
+                "",
+            ]
+        )
+
+    section_lines.extend(
+        [
+            "### Performance Summary & Pass Rate",
+            "",
+            "| Metric | Value |",
+            "| --- | --- |",
+            f"| Valid Exam Records | {perf['total_records']} |",
+            f"| Unique Students Assessed | {perf['unique_students']} |",
+            f"| Exams / Subjects Covered | {perf['exam_count']} |",
+            f"| Schools Covered | {perf['school_count']} |",
+            f"| Average Exam Score | {perf['avg_score_pct']:.2f}% |",
+            f"| Median Exam Score | {perf['median_score_pct']:.2f}% |",
+            f"| Score Std. Deviation | {perf['std_score_pct']:.2f}% |",
+            f"| Overall Pass Rate (Exam Records) | {perf['record_pass_rate']:.2f}% ({perf['passed_records']}/{perf['total_records']}) |",
+            f"| Overall Pass Rate (Unique Students) | {perf['student_pass_rate']:.2f}% ({perf['passed_students']}/{perf['unique_students']}) |",
+            "",
+            "### Performance by Exam / Subject",
+            "",
+            _df_to_markdown(
+                by_exam,
+                ["exam_name", "avg_score_pct", "avg_raw_score", "avg_max_score", "pass_rate_pct", "record_count"],
+                ["Exam / Subject", "Avg. Score (%)", "Avg. Raw Score", "Avg. Max Score", "Pass Rate (%)", "Records"],
+                {
+                    "avg_score_pct": lambda v: f"{float(v):.2f}%",
+                    "avg_raw_score": lambda v: f"{float(v):.2f}",
+                    "avg_max_score": lambda v: f"{float(v):.2f}",
+                    "pass_rate_pct": lambda v: f"{float(v):.2f}%",
+                },
+            ),
+            "",
+            f"### Lowest-Scoring Exams / Subjects (Bottom {min(len(low_exams), len(by_exam)) if not low_exams.empty else 0})",
+            "",
+            _df_to_markdown(
+                low_exams,
+                ["exam_name", "avg_score_pct", "pass_rate_pct", "record_count"],
+                ["Exam / Subject", "Avg. Score (%)", "Pass Rate (%)", "Records"],
+                {
+                    "avg_score_pct": lambda v: f"{float(v):.2f}%",
+                    "pass_rate_pct": lambda v: f"{float(v):.2f}%",
+                },
+            ),
+            "",
+            "### Average Performance by School",
+            "",
+            _df_to_markdown(
+                by_school,
+                ["school_id", "avg_score_pct", "pass_rate_pct", "student_count", "record_count"],
+                ["School ID", "Avg. Score (%)", "Pass Rate (%)", "Students", "Records"],
+                {
+                    "avg_score_pct": lambda v: f"{float(v):.2f}%",
+                    "pass_rate_pct": lambda v: f"{float(v):.2f}%",
+                },
+            ),
+            "",
+            "### Aggregated Metrics Overview (`aggregated_metrics.csv`)",
+            "",
+            _df_to_markdown(
+                agg_metrics,
+                ["school_id", "avg_attendance_hours", "pass_rate_pct", "enrollment_count"],
+                ["School ID", "Avg. Attendance Hours", "Reported Pass Rate (%)", "Enrollment Count"],
+                {
+                    "avg_attendance_hours": lambda v: f"{float(v):.2f}",
+                    "pass_rate_pct": lambda v: f"{float(v):.2f}%",
+                    "enrollment_count": lambda v: f"{int(round(float(v)))}",
+                },
+            ),
+            "",
+        ]
+    )
+
+    if "performance_distribution" in charts:
+        rel_link = _relative_chart_link(charts["performance_distribution"], report_path.parent)
+        section_lines.extend(
+            [
+                "### Visualization: Exam Score Distribution",
+                "",
+                f"![Distribution of Student Exam Scores]({rel_link})",
+                "",
+            ]
+        )
+
+    if "school_performance_comparison" in charts:
+        rel_link = _relative_chart_link(charts["school_performance_comparison"], report_path.parent)
+        section_lines.extend(
+            [
+                "### Visualization: School Performance Comparison",
+                "",
+                f"![Average Exam Performance by School]({rel_link})",
+                "",
+            ]
+        )
+
+    section_lines.extend(
+        [
+            "### Extension: Attendance Hours vs. Exam Score Correlation",
+            "",
+            _df_to_markdown(
+                school_comparison,
+                ["school_id", "avg_attendance_hours", "avg_score_pct", "reported_pass_rate_pct", "enrollment_count"],
+                ["School ID", "Avg. Attendance Hours", "Avg. Exam Score (%)", "Reported Pass Rate (%)", "Enrollment Count"],
+                {
+                    "avg_attendance_hours": lambda v: f"{float(v):.2f}",
+                    "avg_score_pct": lambda v: f"{float(v):.2f}%",
+                    "reported_pass_rate_pct": lambda v: f"{float(v):.2f}%",
+                    "enrollment_count": lambda v: f"{int(round(float(v)))}",
+                },
+            ),
+            "",
+        ]
+    )
+
+    if correlation is not None:
+        section_lines.extend(
+            [f"- **Pearson correlation (`r`):** `{correlation:.2f}` between school attendance hours and average exam score.", ""]
+        )
+
+    if "attendance_vs_performance" in charts:
+        rel_link = _relative_chart_link(charts["attendance_vs_performance"], report_path.parent)
+        section_lines.extend(
+            [
+                "![Attendance Hours vs. Average Exam Score]({link})".format(link=rel_link),
+                "",
+            ]
+        )
+
+    section_lines.extend(["### Performance Key Takeaways", ""])
+    takeaways: List[str] = []
+    if perf["total_records"] > 0:
+        takeaways.append(
+            f"**Overall pass rate:** {perf['student_pass_rate']:.2f}% of assessed students "
+            f"({perf['passed_students']}/{perf['unique_students']}) and {perf['record_pass_rate']:.2f}% "
+            f"of exam records met the {threshold:g}% pass threshold."
+        )
+    if not low_exams.empty:
+        weakest = low_exams.iloc[0]
+        takeaways.append(
+            f"**Lowest-scoring exam/subject:** `{weakest['exam_name']}` averaged "
+            f"{float(weakest['avg_score_pct']):.2f}% (pass rate: {float(weakest['pass_rate_pct']):.2f}%), "
+            f"making it the top priority for targeted academic support."
+        )
+    if not by_school.empty:
+        best_school = by_school.iloc[0]
+        weakest_school = by_school.iloc[-1]
+        takeaways.append(
+            f"**School performance spread:** `{best_school['school_id']}` led at "
+            f"{float(best_school['avg_score_pct']):.2f}% while `{weakest_school['school_id']}` "
+            f"trailed at {float(weakest_school['avg_score_pct']):.2f}%."
+        )
+    if correlation is not None:
+        direction = "positive" if correlation > 0.1 else ("negative" if correlation < -0.1 else "weak/negligible")
+        takeaways.append(
+            f"**Attendance–score relationship:** School attendance hours show a **{direction}** "
+            f"correlation with average exam scores (`r = {correlation:.2f}`)."
+        )
+    if not takeaways:
+        takeaways.append("Insufficient performance data to generate insights.")
+
+    for bullet in takeaways:
+        section_lines.append(f"- {bullet}")
+    section_lines.extend(["", PERFORMANCE_SECTION_END, ""])
+
+    new_section = "\n".join(section_lines)
+    if report_path.exists():
+        existing = report_path.read_text(encoding="utf-8")
+        if PERFORMANCE_SECTION_START in existing and PERFORMANCE_SECTION_END in existing:
+            start_idx = existing.index(PERFORMANCE_SECTION_START)
+            end_idx = existing.index(PERFORMANCE_SECTION_END) + len(PERFORMANCE_SECTION_END)
+            updated = existing[:start_idx].rstrip() + "\n\n" + new_section.lstrip()
+            trailing = existing[end_idx:].lstrip()
+            if trailing:
+                updated = updated.rstrip() + "\n\n" + trailing
+        else:
+            updated = existing.rstrip() + "\n\n" + new_section
+    else:
+        header = (
+            "# Rural Education Impact Dashboard — Final Report\n\n"
+            "**Client:** Shiksha Sahyog Foundation  \n"
+            "**Team:** Team-epsilon · EDA & Visualization (Reporting & Storytelling)\n\n"
+        )
+        updated = header + new_section
+
+    report_path.write_text(updated, encoding="utf-8")
     return report_path

@@ -15,14 +15,22 @@ if str(SRC_DIR) not in sys.path:
 from explore import (  # noqa: E402
     compute_enrollment_stats,
     compute_monthly_attendance,
+    compute_performance_stats,
+    filter_valid_aggregated_metrics,
     get_lowest_attendance_schools,
     load_cleaned_data,
+    load_performance_data,
+    merge_attendance_and_performance,
 )
 from main import main  # noqa: E402
 from visualize import (  # noqa: E402
+    PERFORMANCE_SECTION_START,
     create_attendance_heatmap,
     create_attendance_trend,
+    create_attendance_vs_performance_scatter,
     create_enrollment_report,
+    create_performance_distribution,
+    create_school_performance_comparison,
 )
 
 
@@ -63,6 +71,45 @@ def _write_sample_csvs(base_dir: Path):
         encoding="utf-8",
     )
     return enrollment_path, attendance_path
+
+
+def _write_sample_performance_csvs(base_dir: Path):
+    performance_path = base_dir / "cleaned_performance.csv"
+    metrics_path = base_dir / "aggregated_metrics.csv"
+
+    performance_path.write_text(
+        "\n".join(
+            [
+                "student_id,school_id,exam_name,score,max_score",
+                "S001,SCH01,Math,85,100",
+                "S001,SCH01,Science,40,50",
+                "S002,SCH01,Math,70,100",
+                "S003,SCH02,Math,35,100",
+                "S003,SCH02,English,30,100",
+                "S004,SCH03,Science,25,50",
+                "S004,SCH03,English,20,100",
+                "S005,SCH04,History,65,100",
+                "S005,SCH04,Math,110,100",
+                "S006,SCH04,History,-5,100",
+                "S006,SCH04,Science,40,0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    metrics_path.write_text(
+        "\n".join(
+            [
+                "school_id,avg_attendance_hours,pass_rate,enrollment_count",
+                " SCH01 ,7.0,0.90,150",
+                "SCH02,5.0,0.50,120",
+                "SCH03,4.0,0.45,100",
+                "SCH04,6.2,0.80,110",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return performance_path, metrics_path
 
 
 class TestEdaVisualization(unittest.TestCase):
@@ -320,6 +367,169 @@ class TestEdaVisualization(unittest.TestCase):
             columns=["student_id", "school_id", "enrollment_date", "grade", "gender", "category"]
         )
         self.assertEqual(compute_enrollment_stats(empty_enroll)["total_enrollments"], 0)
+
+        empty_enroll = pd.DataFrame(
+            columns=["student_id", "school_id", "enrollment_date", "grade", "gender", "category"]
+        )
+        self.assertEqual(compute_enrollment_stats(empty_enroll)["total_enrollments"], 0)
+
+    def test_load_performance_data_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            with self.assertRaises(FileNotFoundError):
+                load_performance_data(tmp_path / "p.csv", tmp_path / "m.csv")
+
+            bad_p = tmp_path / "cleaned_performance.csv"
+            good_m = tmp_path / "aggregated_metrics.csv"
+            bad_p.write_text("student_id,score\nS001,80\n", encoding="utf-8")
+            good_m.write_text(
+                "school_id,avg_attendance_hours,pass_rate,enrollment_count\nSCH01,6.5,0.85,100\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                load_performance_data(bad_p, good_m)
+
+    def test_compute_performance_stats_and_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            perf_path, metrics_path = _write_sample_performance_csvs(Path(tmp))
+            perf_df, metrics_df = load_performance_data(perf_path, metrics_path)
+
+            stats = compute_performance_stats(perf_df, pass_threshold=40.0, low_exams_n=3)
+            # 3 invalid rows skipped: score=110>100, score=-5, max_score=0
+            self.assertEqual(stats["total_records"], 8)
+            self.assertEqual(stats["invalid_rows"], 3)
+            self.assertEqual(stats["unique_students"], 5)
+            # Passing records (>=40%): S001 Math(85), S001 Sci(80), S002 Math(70), S004 Sci(50), S005 Hist(65) -> 5/8 = 62.5%
+            self.assertEqual(stats["passed_records"], 5)
+            self.assertAlmostEqual(stats["record_pass_rate"], 62.5)
+            # Passing students (avg >=40%): S001(82.5), S002(70), S005(65) -> 3/5 = 60.0%
+            # S003 avg=(35+30)/2=32.5%, S004 avg=(50+20)/2=35%
+            self.assertEqual(stats["passed_students"], 3)
+            self.assertAlmostEqual(stats["student_pass_rate"], 60.0)
+
+            # Lowest exam is English: avg(30, 20) = 25.0%
+            self.assertEqual(stats["lowest_exams"].iloc[0]["exam_name"], "English")
+            self.assertAlmostEqual(stats["lowest_exams"].iloc[0]["avg_score_pct"], 25.0)
+            self.assertEqual(len(stats["lowest_exams"]), 3)
+
+            # Aggregated metrics pass_rate 0.90 normalized to 90.0% and SCH01 trimmed
+            valid_metrics = filter_valid_aggregated_metrics(metrics_df)
+            sch01 = valid_metrics[valid_metrics["school_id"] == "SCH01"].iloc[0]
+            self.assertAlmostEqual(sch01["pass_rate_pct"], 90.0)
+
+            merged = merge_attendance_and_performance(perf_df, metrics_df)
+            self.assertEqual(len(merged), 4)
+            self.assertEqual(merged["school_id"].tolist(), ["SCH01", "SCH02", "SCH03", "SCH04"])
+
+    def test_performance_charts_append_and_idempotency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            e_path, a_path = _write_sample_csvs(tmp_path)
+            p_path, m_path = _write_sample_performance_csvs(tmp_path)
+            out_dir = tmp_path / "out"
+
+            # Direct visualization interface check (README compatibility)
+            perf_df, metrics_df = load_performance_data(p_path, m_path)
+            dist_path = create_performance_distribution(perf_df, output_dir=tmp_path / "direct")
+            stats = compute_performance_stats(perf_df)
+            school_path = create_school_performance_comparison(
+                stats["by_school"],
+                output_dir=tmp_path / "direct",
+            )
+            merged = merge_attendance_and_performance(perf_df, metrics_df)
+            scatter_path = create_attendance_vs_performance_scatter(
+                merged,
+                output_dir=tmp_path / "direct",
+            )
+            for path in (dist_path, school_path, scatter_path):
+                self.assertTrue(path.exists())
+                self.assertGreater(path.stat().st_size, 0)
+
+            # Run Ticket 1 first, then append Ticket 2 twice to verify idempotency
+            self.assertEqual(
+                main(["--enrollment", str(e_path), "--attendance", str(a_path), "--output-dir", str(out_dir)]),
+                0,
+            )
+            self.assertEqual(
+                main(["--performance", str(p_path), "--aggregated-metrics", str(m_path), "--output-dir", str(out_dir)]),
+                0,
+            )
+            self.assertEqual(
+                main(["--performance", str(p_path), "--aggregated-metrics", str(m_path), "--output-dir", str(out_dir)]),
+                0,
+            )
+
+            report_path = out_dir / "final_report.md"
+            content = report_path.read_text(encoding="utf-8")
+
+            # Earlier ticket section is preserved
+            self.assertIn("Student Enrollment Analysis", content)
+            self.assertIn("Monthly Attendance Analysis", content)
+
+            # Performance section appended exactly once
+            self.assertEqual(content.count(PERFORMANCE_SECTION_START), 1)
+            for section in (
+                "Student Performance Analysis",
+                "Overall Pass Rate (Exam Records)",
+                "Overall Pass Rate (Unique Students)",
+                "Lowest-Scoring Exams / Subjects",
+                "Average Performance by School",
+                "Attendance Hours vs. Exam Score Correlation",
+                "English",
+            ):
+                self.assertIn(section, content)
+
+            # Every embedded image link resolves to a real PNG file
+            image_links = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", content)
+            self.assertEqual(len(image_links), 6)
+            for rel_link in image_links:
+                img_path = report_path.parent / rel_link
+                self.assertTrue(img_path.exists(), f"Broken image link: {rel_link}")
+                self.assertGreater(img_path.stat().st_size, 0)
+
+    def test_performance_invalid_flags_and_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            p_path, m_path = _write_sample_performance_csvs(tmp_path)
+            self.assertEqual(
+                main(
+                    [
+                        "--performance",
+                        str(p_path),
+                        "--aggregated-metrics",
+                        str(m_path),
+                        "--output-dir",
+                        str(tmp_path / "out"),
+                        "--pass-threshold",
+                        "0",
+                    ]
+                ),
+                1,
+            )
+            self.assertEqual(
+                main(
+                    [
+                        "--performance",
+                        str(p_path),
+                        "--aggregated-metrics",
+                        str(m_path),
+                        "--output-dir",
+                        str(tmp_path / "out"),
+                        "--low-exams-n",
+                        "0",
+                    ]
+                ),
+                1,
+            )
+
+        empty_perf = pd.DataFrame(
+            columns=["student_id", "school_id", "exam_name", "score", "max_score"]
+        )
+        empty_metrics = pd.DataFrame(
+            columns=["school_id", "avg_attendance_hours", "pass_rate", "enrollment_count"]
+        )
+        self.assertEqual(compute_performance_stats(empty_perf)["total_records"], 0)
+        self.assertTrue(merge_attendance_and_performance(empty_perf, empty_metrics).empty)
 
 
 if __name__ == "__main__":
