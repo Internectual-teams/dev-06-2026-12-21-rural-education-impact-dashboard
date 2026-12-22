@@ -1,136 +1,121 @@
 
-"""SD-063-W3-01: Generate Sample Enrollment Data"""
+# SD-063-W3-01 - Generate Sample Enrollment Data
 
-import csv
-import random
-from datetime import date, timedelta
-from pathlib import Path
+## Project Overview
 
+Shiksha Sahyog Foundation works to improve educational outcomes in rural areas of India. This project provides a mock student enrollment data service to help the data analytics team process and analyze student information.
 
-DATA_DIR = Path(__file__).parent / "data"
-CSV_FILE = DATA_DIR / "sample_enrollment.csv"
+The application generates sample enrollment records, stores them in a CSV file, and provides the data through a FastAPI endpoint.
 
-FIELDNAMES = [
-    "student_id",
-    "school_id",
-    "enrollment_date",
-    "grade",
-    "gender",
-    "category"
-]
+## Features
 
+- Generates 40 sample student enrollment records.
+- Includes six required data fields.
+- Supports multiple grades, genders, schools, and categories.
+- Includes missing and invalid grade values to simulate real-world data issues.
+- Saves generated records in a CSV file.
+- Provides a REST API to access enrollment data in JSON format.
+- Automatically creates the data directory when needed.
+- Handles missing files and invalid CSV headers.
 
-def generate_enrollment_data():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+## Project Structure
 
-    random.seed(42)
+```text
+project/
+│
+├── main.py
+├── README.md
+└── data/
+    └── sample_enrollment.csv
+```
 
-    grades = ["1", "2", "3", "4", "5", "6", "7", "8"]
-    genders = ["Male", "Female"]
-    categories = ["General", "OBC", "SC", "ST", "EWS"]
+## CSV Fields
 
-    invalid_grades = ["", "N/A", "Unknown", "Grade X", "", "N/A"]
+| Field | Description |
+|---|---|
+| student_id | Unique student identifier |
+| school_id | School identifier |
+| enrollment_date | Student enrollment date |
+| grade | Student grade |
+| gender | Student gender |
+| category | Student social category |
 
-    start_date = date(2026, 1, 1)
-    records = []
+## Sample Data
 
-    for number in range(1, 41):
-        enrollment_date = start_date + timedelta(
-            days=random.randint(0, 300)
-        )
+The generated CSV contains 40 records with different schools, enrollment dates, grades, genders, and categories.
 
-        grade = random.choice(grades)
+Six records contain missing or invalid grade values to help test data cleaning and validation.
 
-        if number <= len(invalid_grades):
-            grade = invalid_grades[number - 1]
+## Requirements
 
-        record = {
-            "student_id": f"STU{number:04d}",
-            "school_id": f"SCH{random.randint(1, 10):03d}",
-            "enrollment_date": enrollment_date.isoformat(),
-            "grade": grade,
-            "gender": random.choice(genders),
-            "category": random.choice(categories)
-        }
+- Python 3.9 or later
+- FastAPI
+- Uvicorn
 
-        records.append(record)
+## Installation
 
-    with CSV_FILE.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=FIELDNAMES)
-        writer.writeheader()
-        writer.writerows(records)
+Install the required packages:
 
-    print(f"Generated {len(records)} student enrollment records.")
-    print(f"CSV file saved at: {CSV_FILE}")
+```bash
+pip install fastapi uvicorn
+```
 
-    return records
+## How to Run
 
+Run the application:
 
-def load_enrollment_data():
-    if not CSV_FILE.exists():
-        generate_enrollment_data()
+```bash
+python main.py
+```
 
-    try:
-        with CSV_FILE.open("r", newline="", encoding="utf-8") as file:
-            reader = csv.DictReader(file)
+The application generates the CSV file automatically and starts the FastAPI server.
 
-            if reader.fieldnames != FIELDNAMES:
-                raise ValueError("CSV file contains incorrect columns.")
+## API Endpoint
 
-            return list(reader)
+### GET /enrollment
 
-    except (OSError, csv.Error, ValueError) as error:
-        raise RuntimeError(
-            f"Unable to read enrollment data: {error}"
-        ) from error
+Returns all student enrollment records in JSON format.
 
+Example:
 
-try:
-    from fastapi import FastAPI, HTTPException
-    import uvicorn
+```text
+http://127.0.0.1:8000/enrollment
+```
 
-    app = FastAPI(
-        title="Shiksha Sahyog API",
-        description="Mock Student Enrollment Data Service",
-        version="1.0.0"
-    )
+### API Documentation
 
-    @app.get("/")
-    def home():
-        return {
-            "message": "Welcome to Shiksha Sahyog Enrollment API",
-            "endpoint": "/enrollment",
-            "documentation": "/docs"
-        }
+FastAPI automatically provides interactive API documentation at:
 
-    @app.get("/enrollment")
-    def get_enrollment():
-        try:
-            records = load_enrollment_data()
-            return {
-                "total_records": len(records),
-                "enrollment_data": records
-            }
-        except RuntimeError as error:
-            raise HTTPException(
-                status_code=500,
-                detail=str(error)
-            )
+```text
+http://127.0.0.1:8000/docs
+```
 
-except ImportError:
-    app = None
-    uvicorn = None
+## Implementation Approach
 
+The application uses Python's built-in CSV module to generate and store enrollment records.
 
-def main():
-    generate_enrollment_data()
+The random module creates variations in student information, while the datetime module generates enrollment dates.
 
-    if app is not None:
-        uvicorn.run(app, host="127.0.0.1", port=8000)
-    else:
-        print("FastAPI is unavailable in this workspace.")
-        print("CSV generation completed successfully.")
+FastAPI provides the GET endpoint, which reads the CSV file and returns the records as JSON.
 
+The application also checks whether the CSV file exists and validates its column headers before returning the data.
 
-if __name__ == "__main__":
-    main()
+## Testing
+
+The following checks should be performed:
+
+1. Confirm that the CSV file is generated successfully.
+2. Verify that the CSV contains at least 30 records.
+3. Check that all six required columns are present.
+4. Confirm that at least five records have missing or invalid grades.
+5. Start the FastAPI application.
+6. Open `/enrollment` and verify the JSON response.
+7. Open `/docs` to test the API interactively.
+
+## Team
+
+- Team: Team-epsilon
+- Organization: Shiksha Sahyog Foundation
+- Sprint: Sprint 3
+- Ticket: SD-063-W3-01
+- Component: Shiksha Sahyog API (Mock Data Service)
