@@ -1,32 +1,34 @@
 
-# SD-063-W3-01 - Generate Sample Enrollment Data
+# SD-063-W3-02 - Generate Sample Attendance Data
 
 ## Project Overview
 
-Shiksha Sahyog Foundation works to improve educational outcomes in rural areas of India. This project provides a mock student enrollment data service to help the data analytics team process and analyze student information.
+This project generates mock student attendance data for the Shiksha Sahyog Foundation's Rural Education Impact Dashboard.
 
-The application generates sample enrollment records, stores them in a CSV file, and provides the data through a FastAPI endpoint.
+The data can be used by the analytics team to study student attendance patterns across different schools and dates.
 
 ## Features
 
-- Generates 40 sample student enrollment records.
-- Includes six required data fields.
-- Supports multiple grades, genders, schools, and categories.
-- Includes missing and invalid grade values to simulate real-world data issues.
-- Saves generated records in a CSV file.
-- Provides a REST API to access enrollment data in JSON format.
-- Automatically creates the data directory when needed.
-- Handles missing files and invalid CSV headers.
+- Generates 140 sample attendance records.
+- Includes 20 students across 5 schools.
+- Generates attendance dates covering the previous six months.
+- Includes multiple months for time-series analysis.
+- Represents absences using zero attended hours.
+- Saves records in CSV format.
+- Provides a FastAPI GET endpoint at `/attendance`.
+- Validates attendance records while reading CSV data.
+- Includes automated unit tests.
 
 ## Project Structure
 
 ```text
 project/
-│
 ├── main.py
 ├── README.md
-└── data/
-    └── sample_enrollment.csv
+├── data/
+│   └── sample_attendance.csv
+└── tests/
+    └── test_attendance.py
 ```
 
 ## CSV Fields
@@ -35,87 +37,80 @@ project/
 |---|---|
 | student_id | Unique student identifier |
 | school_id | School identifier |
-| enrollment_date | Student enrollment date |
-| grade | Student grade |
-| gender | Student gender |
-| category | Student social category |
+| attendance_date | Date of attendance |
+| attended_hours | Number of hours attended |
 
-## Sample Data
+## How It Works
 
-The generated CSV contains 40 records with different schools, enrollment dates, grades, genders, and categories.
-
-Six records contain missing or invalid grade values to help test data cleaning and validation.
-
-## Requirements
-
-- Python 3.9 or later
-- FastAPI
-- Uvicorn
-
-## Installation
-
-Install the required packages:
-
-```bash
-pip install fastapi uvicorn
-```
+1. Python generates attendance dates covering the previous 183 days.
+2. It creates records for 20 students assigned to 5 schools.
+3. Attendance hours are generated using predefined realistic values.
+4. The records are saved in `data/sample_attendance.csv`.
+5. The FastAPI endpoint reads the CSV and returns the records in JSON format.
 
 ## How to Run
 
-Run the application:
+Generate the attendance CSV:
 
 ```bash
 python main.py
 ```
 
-The application generates the CSV file automatically and starts the FastAPI server.
+Install API dependencies:
+
+```bash
+pip install fastapi uvicorn
+```
+
+Start the API:
+
+```bash
+uvicorn main:app --reload
+```
 
 ## API Endpoint
 
-### GET /enrollment
+**GET** `/attendance`
 
-Returns all student enrollment records in JSON format.
+Example response:
 
-Example:
-
-```text
-http://127.0.0.1:8000/enrollment
+```json
+[
+  {
+    "student_id": "STU001",
+    "school_id": "SCH001",
+    "attendance_date": "2026-07-15",
+    "attended_hours": 5.5
+  }
+]
 ```
 
-### API Documentation
+Open the interactive API documentation at:
 
-FastAPI automatically provides interactive API documentation at:
+`http://127.0.0.1:8000/docs`
 
-```text
-http://127.0.0.1:8000/docs
+## Running Tests
+
+Run the automated tests:
+
+```bash
+python -m unittest discover -s tests -v
 ```
 
-## Implementation Approach
+## Error Handling
 
-The application uses Python's built-in CSV module to generate and store enrollment records.
+- Returns HTTP 404 if the attendance CSV file is missing.
+- Returns HTTP 500 if the CSV contains invalid attendance data or cannot be read.
+- Validates required columns, dates, IDs and attendance hours.
 
-The random module creates variations in student information, while the datetime module generates enrollment dates.
+## Technologies Used
 
-FastAPI provides the GET endpoint, which reads the CSV file and returns the records as JSON.
+- Python
+- CSV module
+- FastAPI
+- Uvicorn
+- Unittest
 
-The application also checks whether the CSV file exists and validates its column headers before returning the data.
+## Notes
 
-## Testing
-
-The following checks should be performed:
-
-1. Confirm that the CSV file is generated successfully.
-2. Verify that the CSV contains at least 30 records.
-3. Check that all six required columns are present.
-4. Confirm that at least five records have missing or invalid grades.
-5. Start the FastAPI application.
-6. Open `/enrollment` and verify the JSON response.
-7. Open `/docs` to test the API interactively.
-
-## Team
-
-- Team: Team-epsilon
-- Organization: Shiksha Sahyog Foundation
-- Sprint: Sprint 3
-- Ticket: SD-063-W3-01
-- Component: Shiksha Sahyog API (Mock Data Service)
+The dataset contains mock information generated for development and testing purposes. It does not contain actual student records.
