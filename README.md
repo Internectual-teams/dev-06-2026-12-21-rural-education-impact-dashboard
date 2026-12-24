@@ -1,61 +1,86 @@
-# SD-063-W3-03 – Student Performance Data
+# Shiksha Sahyog API – Mock Data Service
 
 ## About the Project
 
-This task is part of the Shiksha Sahyog Foundation project. My work was to create sample student performance data that can be used by the analytics team to understand students' academic progress.
+This project is part of the Rural Education Impact Dashboard developed for Shiksha Sahyog Foundation.
 
-## What I Did
+My task was to bring the enrollment, attendance and performance APIs together into one application so that the dashboard team can access all the required student data from a single service.
 
-- Created a Python script to generate student performance data.
-- Saved the generated data in `data/sample_performance.csv`.
-- Added different exams like Unit Test, Midterm and Final for each student.
-- Generated scores based on the maximum marks of each exam.
-- Added a GET `/performance` endpoint to read the CSV data and return it in JSON format.
-- Added tests to check the CSV file, records, columns and scores.
+## What I Implemented
 
-## Files
+- Combined all three API endpoints into one FastAPI application.
+- Added `/enrollment` to provide student enrollment records.
+- Added `/attendance` to provide student attendance records.
+- Added `/performance` to provide student exam results.
+- Added `/health` to check whether the API is running.
+- Added checks for missing files, incorrect CSV columns and invalid data.
+- Kept all generated CSV files inside the `data/` directory.
+- Added automated tests to check the data and endpoint responses.
 
-- `main.py` – Generates the data and contains the API endpoints.
-- `test_main.py` – Contains tests for the performance data.
-- `data/sample_performance.csv` – Stores the generated student records.
+## Project Structure
 
-## How to Run
+```text
+shiksha_sahyog_api/
+├── main.py
+├── README.md
+├── requirements.txt
+├── test_main.py
+└── data/
+    ├── sample_enrollment.csv
+    ├── sample_attendance.csv
+    └── sample_performance.csv
+```
 
-Generate the data:
+## How to Run Locally
+
+First, install the required packages:
+
+```bash
+pip install -r requirements.txt
+```
+
+Run the application:
 
 ```bash
 python main.py
 ```
 
-Install the required packages:
+The API will run at:
 
-```bash
-pip install fastapi uvicorn pytest
-```
+`http://127.0.0.1:8000`
 
-Start the API:
+## Available Endpoints
 
-```bash
-uvicorn main:app --reload
-```
+| Endpoint | Purpose |
+|---|---|
+| `/` | API information |
+| `/health` | Check API status |
+| `/enrollment` | Get enrollment data |
+| `/attendance` | Get attendance data |
+| `/performance` | Get performance data |
 
-Open the performance endpoint:
+You can also open the API documentation at:
 
-```text
-http://127.0.0.1:8000/performance
-```
+`http://127.0.0.1:8000/docs`
 
-Run the tests:
+## Run Tests
+
+Run the automated tests using:
 
 ```bash
 pytest -v
 ```
 
-## Testing
+## Error Handling
 
-I ran the tests using pytest, and all 7 tests passed.
+The application checks whether the required CSV files exist and whether their columns and data are valid. Missing files return a 404 response, while invalid data or file-reading errors return a 500 response.
 
-FastAPI could not run in the browser workspace, so the API endpoint still needs to be checked locally.
+## Note
 
-**Team:** Team-epsilon  
+The tests can be run in the browser workspace, but FastAPI and Uvicorn need to be installed and run locally to verify the live API endpoints.
+
+**Team:** Team-epsilon
+
 **Project:** Rural Education Impact Dashboard
+
+**Part:** Shiksha Sahyog API (Mock Data Service)
