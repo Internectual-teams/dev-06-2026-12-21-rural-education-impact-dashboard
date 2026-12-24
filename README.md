@@ -1,21 +1,10 @@
 # Shiksha Sahyog API – Mock Data Service
 
-## About the Project
+## Overview
 
-This project is part of the Rural Education Impact Dashboard developed for Shiksha Sahyog Foundation.
+This project provides a mock API service for the Shiksha Sahyog Foundation's Rural Education Impact Dashboard.
 
-My task was to bring the enrollment, attendance and performance APIs together into one application so that the dashboard team can access all the required student data from a single service.
-
-## What I Implemented
-
-- Combined all three API endpoints into one FastAPI application.
-- Added `/enrollment` to provide student enrollment records.
-- Added `/attendance` to provide student attendance records.
-- Added `/performance` to provide student exam results.
-- Added `/health` to check whether the API is running.
-- Added checks for missing files, incorrect CSV columns and invalid data.
-- Kept all generated CSV files inside the `data/` directory.
-- Added automated tests to check the data and endpoint responses.
+It provides sample data for student enrollment, attendance, and academic performance.
 
 ## Project Structure
 
@@ -31,37 +20,56 @@ shiksha_sahyog_api/
     └── sample_performance.csv
 ```
 
-## How to Run Locally
+## Requirements
 
-First, install the required packages:
+- Python 3.9 or later
+- FastAPI
+- Uvicorn
+
+## Installation
+
+Open a terminal inside the `shiksha_sahyog_api` directory and run:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-Run the application:
+## Run the API
+
+Start the service using:
 
 ```bash
 python main.py
 ```
 
-The API will run at:
+The API will be available at:
 
 `http://127.0.0.1:8000`
 
-## Available Endpoints
-
-| Endpoint | Purpose |
-|---|---|
-| `/` | API information |
-| `/health` | Check API status |
-| `/enrollment` | Get enrollment data |
-| `/attendance` | Get attendance data |
-| `/performance` | Get performance data |
-
-You can also open the API documentation at:
+Interactive API documentation:
 
 `http://127.0.0.1:8000/docs`
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/` | API welcome message |
+| GET | `/health` | Checks API status |
+| GET | `/enrollment` | Returns enrollment records |
+| GET | `/attendance` | Returns attendance records |
+| GET | `/performance` | Returns performance records |
+
+### Response formats
+
+- `/enrollment`: Returns `total_records` and `enrollment_data`.
+- `/attendance`: Returns a JSON list of attendance records.
+- `/performance`: Returns `total_records` and `performance_data`.
+- `/health`: Returns the service status and a message.
+
+## Data Files
+
+The service stores its generated CSV files in the `data/` directory. Missing sample files are generated automatically when the application starts.
 
 ## Run Tests
 
@@ -71,16 +79,14 @@ Run the automated tests using:
 pytest -v
 ```
 
+The tests check CSV files, data validation, response formats, and API routes when FastAPI is available.
+
 ## Error Handling
 
-The application checks whether the required CSV files exist and whether their columns and data are valid. Missing files return a 404 response, while invalid data or file-reading errors return a 500 response.
+The service handles missing CSV files, missing required columns, invalid dates, and invalid attendance or performance values.
 
-## Note
+## Team
 
-The tests can be run in the browser workspace, but FastAPI and Uvicorn need to be installed and run locally to verify the live API endpoints.
-
-**Team:** Team-epsilon
-
-**Project:** Rural Education Impact Dashboard
-
-**Part:** Shiksha Sahyog API (Mock Data Service)
+Team-epsilon  
+Project: Rural Education Impact Dashboard  
+Component: Shiksha Sahyog API (Mock Data Service)
