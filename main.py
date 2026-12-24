@@ -1,237 +1,257 @@
 
-"""SD-063-W3-02: Generate Sample Attendance Data."""
-
 import csv
 import random
-import calendar
-from datetime import date, timedelta
 from pathlib import Path
-from typing import Optional
+from datetime import date, timedelta
+
+try:
+    from fastapi import FastAPI, HTTPException
+except ImportError:
+    FastAPI = None
+    HTTPException = Exception
 
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
-DATA_FILE = DATA_DIR / "sample_attendance.csv"
 
-FIELDNAMES = [
-    "student_id",
-    "school_id",
-    "attendance_date",
-    "attended_hours",
-]
+ENROLLMENT_FILE = DATA_DIR / "sample_enrollment.csv"
+PERFORMANCE_FILE = DATA_DIR / "sample_performance.csv"
 
 
-def get_month_dates(start_date: date, end_date: date, rng: random.Random):
-    """Generate one valid attendance date for each month in the date range."""
-    dates = []
-    current_month = date(start_date.year, start_date.month, 1)
-    last_month = date(end_date.year, end_date.month, 1)
+# -------------------------------
+# Enrollment data (existing task)
+# -------------------------------
 
-    while current_month <= last_month:
-        last_day = calendar.monthrange(
-            current_month.year, current_month.month
-        )[1]
+def generate_enrollment_data():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-        first_day = (
-            start_date.day
-            if current_month.year == start_date.year
-            and current_month.month == start_date.month
-            else 1
-        )
-
-        final_day = (
-            end_date.day
-            if current_month.year == end_date.year
-            and current_month.month == end_date.month
-            else last_day
-        )
-
-        day = rng.randint(first_day, final_day)
-
-        dates.append(
-            date(current_month.year, current_month.month, day)
-        )
-
-        # Move to the next month.
-        if current_month.month == 12:
-            current_month = date(current_month.year + 1, 1, 1)
-        else:
-            current_month = date(
-                current_month.year, current_month.month + 1, 1
-            )
-
-    return dates
-
-
-def generate_attendance_data(
-    output_path: Optional[Path] = None,
-    reference_date: Optional[date] = None,
-) -> int:
-    """Generate realistic attendance records and save them to a CSV file."""
+    if ENROLLMENT_FILE.exists():
+        return
 
     rng = random.Random(42)
 
-    if reference_date is None:
-        reference_date = date.today()
+    fields = [
+        "student_id",
+        "school_id",
+        "enrollment_date",
+        "grade",
+        "gender",
+        "category"
+    ]
 
-    if output_path is None:
-        output_path = DATA_FILE
+    grades = ["5", "6", "7", "8", "9", "10", "", "Invalid"]
 
-    output_path = Path(output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(ENROLLMENT_FILE, "w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
+        writer.writeheader()
 
-    # Generate dates covering the previous six months.
-    end_date = reference_date
-    start_date = end_date - timedelta(days=183)
+        for i in range(1, 41):
+            enrollment_date = date(2026, 1, 1) + timedelta(
+                days=rng.randint(0, 300)
+            )
 
-    attendance_dates = get_month_dates(start_date, end_date, rng)
-
-    records = []
-
-    # Generate attendance records for 20 students.
-    for student_number in range(1, 21):
-
-        student_id = f"STU{student_number:03d}"
-
-        # Assign each student to a school.
-        school_number = ((student_number - 1) % 5) + 1
-        school_id = f"SCH{school_number:03d}"
-
-        for attendance_date in attendance_dates:
-
-            # Zero hours represents an absent student.
-            attended_hours = rng.choices(
-                [0.0, 4.0, 4.5, 5.0, 5.5, 6.0],
-                weights=[2, 4, 5, 6, 5, 3],
-                k=1,
-            )[0]
-
-            records.append({
-                "student_id": student_id,
-                "school_id": school_id,
-                "attendance_date": attendance_date.isoformat(),
-                "attended_hours": attended_hours,
+            writer.writerow({
+                "student_id": f"STU{i:03d}",
+                "school_id": f"SCH{rng.randint(1, 8):03d}",
+                "enrollment_date": enrollment_date.isoformat(),
+                "grade": rng.choice(grades),
+                "gender": rng.choice(["Male", "Female"]),
+                "category": rng.choice(
+                    ["General", "OBC", "SC", "ST"]
+                )
             })
 
-    # Write attendance records to CSV.
-    with output_path.open(
-        mode="w", newline="", encoding="utf-8"
-    ) as csv_file:
 
-        writer = csv.DictWriter(
-            csv_file,
-            fieldnames=FIELDNAMES,
-        )
+# -------------------------------
+# Student performance data
+# -------------------------------
 
+def generate_performance_data():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    rng = random.Random(123)
+
+    fields = [
+        "student_id",
+        "school_id",
+        "exam_name",
+        "score",
+        "max_score"
+    ]
+
+    exams = {
+        "Unit Test": 50,
+        "Midterm": 100,
+        "Final": 100
+    }
+
+    with open(
+        PERFORMANCE_FILE,
+        "w",
+        newline="",
+        encoding="utf-8"
+    ) as file:
+
+        writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
-        writer.writerows(records)
 
-    return len(records)
+        for student_number in range(1, 21):
+            student_id = f"STU{student_number:03d}"
+            school_id = f"SCH{((student_number - 1) % 8) + 1:03d}"
 
+            # Each student has results for all three exams.
+            for exam_name, max_score in exams.items():
 
-def load_attendance_data(file_path: Optional[Path] = None) -> list:
-    """Read attendance records from the CSV file."""
+                # Keep scores realistic and within valid limits.
+                percentage = rng.randint(35, 98)
+                score = round(max_score * percentage / 100, 2)
 
-    if file_path is None:
-        file_path = DATA_FILE
-
-    file_path = Path(file_path)
-
-    if not file_path.exists():
-        raise FileNotFoundError(
-            f"Attendance file not found: {file_path}"
-        )
-
-    attendance_records = []
-
-    with file_path.open(
-        mode="r", newline="", encoding="utf-8"
-    ) as csv_file:
-
-        reader = csv.DictReader(csv_file)
-
-        if reader.fieldnames is None or not all(
-            field in reader.fieldnames for field in FIELDNAMES
-        ):
-            raise ValueError("Attendance CSV has missing columns.")
-
-        for row in reader:
-            try:
-                attendance_date = date.fromisoformat(
-                    row["attendance_date"]
-                )
-                attended_hours = float(row["attended_hours"])
-
-                if not 0 <= attended_hours <= 8:
-                    raise ValueError("Invalid attended hours.")
-
-                if not row["student_id"] or not row["school_id"]:
-                    raise ValueError("Missing student or school ID.")
-
-                attendance_records.append({
-                    "student_id": row["student_id"],
-                    "school_id": row["school_id"],
-                    "attendance_date": attendance_date.isoformat(),
-                    "attended_hours": attended_hours,
+                writer.writerow({
+                    "student_id": student_id,
+                    "school_id": school_id,
+                    "exam_name": exam_name,
+                    "score": score,
+                    "max_score": max_score
                 })
 
-            except (ValueError, TypeError) as error:
-                raise ValueError(
-                    f"Invalid attendance record: {row}"
-                ) from error
 
-    return attendance_records
+# -------------------------------
+# CSV loading and validation
+# -------------------------------
+
+def load_csv_data(file_path, required_columns):
+    if not file_path.exists():
+        raise FileNotFoundError(
+            f"Data file not found: {file_path}"
+        )
+
+    with open(
+        file_path,
+        "r",
+        newline="",
+        encoding="utf-8-sig"
+    ) as file:
+
+        reader = csv.DictReader(file)
+
+        if not reader.fieldnames:
+            raise ValueError("CSV file is empty or has no header.")
+
+        missing_columns = set(required_columns) - set(reader.fieldnames)
+
+        if missing_columns:
+            raise ValueError(
+                f"Missing columns: {', '.join(sorted(missing_columns))}"
+            )
+
+        return list(reader)
 
 
-# FastAPI is optional for environments where it is not installed.
-try:
-    from fastapi import FastAPI, HTTPException
-
-    app = FastAPI(
-        title="Shiksha Sahyog Attendance API",
-        description="Mock student attendance data service.",
-        version="1.0.0",
+def load_enrollment_data():
+    return load_csv_data(
+        ENROLLMENT_FILE,
+        [
+            "student_id",
+            "school_id",
+            "enrollment_date",
+            "grade",
+            "gender",
+            "category"
+        ]
     )
 
-    @app.get("/attendance")
-    def get_attendance():
-        """Return all student attendance records as JSON."""
 
+def load_performance_data():
+    records = load_csv_data(
+        PERFORMANCE_FILE,
+        [
+            "student_id",
+            "school_id",
+            "exam_name",
+            "score",
+            "max_score"
+        ]
+    )
+
+    for record in records:
         try:
-            return load_attendance_data()
+            score = float(record["score"])
+            max_score = float(record["max_score"])
 
-        except FileNotFoundError as error:
-            raise HTTPException(
-                status_code=404,
-                detail="Attendance data file not found.",
+            if max_score <= 0 or not 0 <= score <= max_score:
+                raise ValueError("Invalid score values.")
+
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                f"Invalid performance record: {record}"
             ) from error
 
-        except (ValueError, OSError) as error:
+    return records
+
+
+# -------------------------------
+# FastAPI application
+# -------------------------------
+
+generate_enrollment_data()
+generate_performance_data()
+
+app = FastAPI(
+    title="Shiksha Sahyog API",
+    description="Mock data service for rural education impact dashboard",
+    version="1.0.0"
+) if FastAPI else None
+
+
+if app:
+
+    @app.get("/")
+    def home():
+        return {
+            "message": "Shiksha Sahyog API is running"
+        }
+
+    @app.get("/enrollment")
+    def get_enrollment():
+        try:
+            records = load_enrollment_data()
+
+            return {
+                "total_records": len(records),
+                "enrollment_data": records
+            }
+
+        except (FileNotFoundError, ValueError) as error:
             raise HTTPException(
                 status_code=500,
-                detail="Unable to read attendance data.",
-            ) from error
+                detail=str(error)
+            )
 
-except ImportError:
-    app = None
+    @app.get("/performance")
+    def get_performance():
+        try:
+            records = load_performance_data()
 
+            return {
+                "total_records": len(records),
+                "performance_data": records
+            }
 
-def main():
-    """Generate the attendance CSV file."""
-
-    total_records = generate_attendance_data()
-
-    print("Attendance data generated successfully.")
-    print(f"Total records: {total_records}")
-    print(f"CSV location: {DATA_FILE}")
-
-    if app is None:
-        print("FastAPI is not installed in this workspace.")
-        print("Install FastAPI and Uvicorn to run the API.")
-    else:
-        print("API endpoint: GET /attendance")
-        print("Run using: uvicorn main:app --reload")
+        except (FileNotFoundError, ValueError) as error:
+            raise HTTPException(
+                status_code=500,
+                detail=str(error)
+            )
 
 
 if __name__ == "__main__":
-    main()
+    generate_enrollment_data()
+    generate_performance_data()
+
+    if app:
+        import uvicorn
+        uvicorn.run(app, host="127.0.0.1", port=8000)
+    else:
+        print("FastAPI is unavailable in this workspace.")
+        print(f"Enrollment data: {ENROLLMENT_FILE}")
+        print(f"Performance data: {PERFORMANCE_FILE}")
