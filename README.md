@@ -1,65 +1,36 @@
+# SD-063-W3-03 – Student Performance Data
 
-# SD-063-W3-02 - Generate Sample Attendance Data
+## About the Project
 
-## Project Overview
+This task is part of the Shiksha Sahyog Foundation project. My work was to create sample student performance data that can be used by the analytics team to understand students' academic progress.
 
-This project generates mock student attendance data for the Shiksha Sahyog Foundation's Rural Education Impact Dashboard.
+## What I Did
 
-The data can be used by the analytics team to study student attendance patterns across different schools and dates.
+- Created a Python script to generate student performance data.
+- Saved the generated data in `data/sample_performance.csv`.
+- Added different exams like Unit Test, Midterm and Final for each student.
+- Generated scores based on the maximum marks of each exam.
+- Added a GET `/performance` endpoint to read the CSV data and return it in JSON format.
+- Added tests to check the CSV file, records, columns and scores.
 
-## Features
+## Files
 
-- Generates 140 sample attendance records.
-- Includes 20 students across 5 schools.
-- Generates attendance dates covering the previous six months.
-- Includes multiple months for time-series analysis.
-- Represents absences using zero attended hours.
-- Saves records in CSV format.
-- Provides a FastAPI GET endpoint at `/attendance`.
-- Validates attendance records while reading CSV data.
-- Includes automated unit tests.
-
-## Project Structure
-
-```text
-project/
-├── main.py
-├── README.md
-├── data/
-│   └── sample_attendance.csv
-└── tests/
-    └── test_attendance.py
-```
-
-## CSV Fields
-
-| Field | Description |
-|---|---|
-| student_id | Unique student identifier |
-| school_id | School identifier |
-| attendance_date | Date of attendance |
-| attended_hours | Number of hours attended |
-
-## How It Works
-
-1. Python generates attendance dates covering the previous 183 days.
-2. It creates records for 20 students assigned to 5 schools.
-3. Attendance hours are generated using predefined realistic values.
-4. The records are saved in `data/sample_attendance.csv`.
-5. The FastAPI endpoint reads the CSV and returns the records in JSON format.
+- `main.py` – Generates the data and contains the API endpoints.
+- `test_main.py` – Contains tests for the performance data.
+- `data/sample_performance.csv` – Stores the generated student records.
 
 ## How to Run
 
-Generate the attendance CSV:
+Generate the data:
 
 ```bash
 python main.py
 ```
 
-Install API dependencies:
+Install the required packages:
 
 ```bash
-pip install fastapi uvicorn
+pip install fastapi uvicorn pytest
 ```
 
 Start the API:
@@ -68,49 +39,23 @@ Start the API:
 uvicorn main:app --reload
 ```
 
-## API Endpoint
+Open the performance endpoint:
 
-**GET** `/attendance`
-
-Example response:
-
-```json
-[
-  {
-    "student_id": "STU001",
-    "school_id": "SCH001",
-    "attendance_date": "2026-07-15",
-    "attended_hours": 5.5
-  }
-]
+```text
+http://127.0.0.1:8000/performance
 ```
 
-Open the interactive API documentation at:
-
-`http://127.0.0.1:8000/docs`
-
-## Running Tests
-
-Run the automated tests:
+Run the tests:
 
 ```bash
-python -m unittest discover -s tests -v
+pytest -v
 ```
 
-## Error Handling
+## Testing
 
-- Returns HTTP 404 if the attendance CSV file is missing.
-- Returns HTTP 500 if the CSV contains invalid attendance data or cannot be read.
-- Validates required columns, dates, IDs and attendance hours.
+I ran the tests using pytest, and all 7 tests passed.
 
-## Technologies Used
+FastAPI could not run in the browser workspace, so the API endpoint still needs to be checked locally.
 
-- Python
-- CSV module
-- FastAPI
-- Uvicorn
-- Unittest
-
-## Notes
-
-The dataset contains mock information generated for development and testing purposes. It does not contain actual student records.
+**Team:** Team-epsilon  
+**Project:** Rural Education Impact Dashboard
