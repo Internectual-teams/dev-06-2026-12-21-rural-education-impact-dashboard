@@ -90,3 +90,29 @@ The service handles missing CSV files, missing required columns, invalid dates, 
 Team-epsilon  
 Project: Rural Education Impact Dashboard  
 Component: Shiksha Sahyog API (Mock Data Service)
+
+
+## Data Analytics Pipeline
+
+This pipeline cleans enrollment, attendance, and performance data and calculates key school metrics.
+
+### Requirements
+Install pandas:
+
+pip install pandas
+
+### How to Run
+
+Run this command from the project root:
+
+python data_analytics_pipeline/src/main.py
+
+### Output
+
+The pipeline generates `data/aggregated_metrics.csv` containing:
+- Average attendance hours per school
+- Student pass rate per school
+- Total enrollment count per school
+- Average final exam score where available
+
+The pipeline also uses logging to track each processing step.
