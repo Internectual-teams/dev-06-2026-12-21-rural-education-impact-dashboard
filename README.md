@@ -1,92 +1,14 @@
-# Shiksha Sahyog API – Mock Data Service
+# DA-038-W3-03 - Aggregate Key Performance Metrics
 
-## Overview
+> As a data analyst, I want to aggregate key performance metrics from the cleaned datasets so that we can identify trends and measure program impact.
 
-This project provides a mock API service for the Shiksha Sahyog Foundation's Rural Education Impact Dashboard.
+## Acceptance criteria
+- [ ] The script successfully reads all three cleaned CSV files.
+- [ ] Average daily attendance hours per school are calculated.
+- [ ] Student pass rate (e.g., students scoring > 50% of max_score) per school is calculated.
+- [ ] Total enrollment count per school is calculated.
+- [ ] The aggregated metrics are saved to `aggregated_metrics.csv` with columns like `school_id`, `avg_attendance_hours`, `pass_rate`, `enrollment_count`.
+- [ ] Extension: Calculate the average score per school for the 'Final' exam if available.
 
-It provides sample data for student enrollment, attendance, and academic performance.
-
-## Project Structure
-
-```text
-shiksha_sahyog_api/
-├── main.py
-├── README.md
-├── requirements.txt
-├── test_main.py
-└── data/
-    ├── sample_enrollment.csv
-    ├── sample_attendance.csv
-    └── sample_performance.csv
-```
-
-## Requirements
-
-- Python 3.9 or later
-- FastAPI
-- Uvicorn
-
-## Installation
-
-Open a terminal inside the `shiksha_sahyog_api` directory and run:
-
-```bash
-pip install -r requirements.txt
-```
-
-## Run the API
-
-Start the service using:
-
-```bash
-python main.py
-```
-
-The API will be available at:
-
-`http://127.0.0.1:8000`
-
-Interactive API documentation:
-
-`http://127.0.0.1:8000/docs`
-
-## API Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/` | API welcome message |
-| GET | `/health` | Checks API status |
-| GET | `/enrollment` | Returns enrollment records |
-| GET | `/attendance` | Returns attendance records |
-| GET | `/performance` | Returns performance records |
-
-### Response formats
-
-- `/enrollment`: Returns `total_records` and `enrollment_data`.
-- `/attendance`: Returns a JSON list of attendance records.
-- `/performance`: Returns `total_records` and `performance_data`.
-- `/health`: Returns the service status and a message.
-
-## Data Files
-
-The service stores its generated CSV files in the `data/` directory. Missing sample files are generated automatically when the application starts.
-
-## Run Tests
-
-Run the automated tests using:
-
-```bash
-pytest -v
-```
-
-The tests check CSV files, data validation, response formats, and API routes when FastAPI is available.
-
-## Error Handling
-
-The service handles missing CSV files, missing required columns, invalid dates, and invalid attendance or performance values.
-
-## Team
-
-Team-epsilon  
-Project: Rural Education Impact Dashboard  
-Component: Shiksha Sahyog API (Mock Data Service)
+## Notes
+Explain your approach, decisions and how to run the code here.
