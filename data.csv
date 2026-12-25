@@ -1,0 +1,11 @@
+date,region,product,units,unit_price
+2026-01-05,North,Laptop,12,54000
+2026-01-05,South,Phone,30,18000
+2026-01-12,East,Laptop,8,54000
+2026-01-12,West,Tablet,15,26000
+2026-01-19,North,Phone,22,18000
+2026-01-19,South,Tablet,9,26000
+2026-01-26,East,Phone,27,18000
+2026-01-26,West,Laptop,11,54000
+2026-02-02,North,Tablet,14,26000
+2026-02-02,South,Laptop,10,54000
