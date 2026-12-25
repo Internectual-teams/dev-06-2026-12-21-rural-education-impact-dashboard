@@ -1,4 +1,4 @@
-"""CLI entrypoint for EDA & Visualization (tickets DA-0002-W5-01, DA-0002-W5-02, DA-0002-W5-03)."""
+"""CLI entrypoint for EDA & Visualization (tickets DA-0002-W5-01 through DA-0002-W5-04)."""
 
 import argparse
 import sys
@@ -15,54 +15,66 @@ DEFAULT_OUTPUT_DIR = PACKAGE_ROOT / "data"
 
 try:
     from .explore import (
+        AGGREGATED_METRICS_REQUIRED_COLUMNS,
         DEFAULT_EXPECTED_DAILY_HOURS,
         DEFAULT_PASS_THRESHOLD,
         compute_enrollment_stats,
         compute_monthly_attendance,
         compute_performance_stats,
+        compute_school_category_comparison,
         filter_valid_aggregated_metrics,
         filter_valid_attendance,
         get_lowest_attendance_schools,
         get_school_attendance_summary,
         load_cleaned_data,
+        load_csv,
         load_performance_data,
         merge_attendance_and_performance,
     )
     from .visualize import (
         append_performance_report,
         consolidate_final_report,
+        create_aggregated_metrics_chart,
         create_attendance_heatmap,
         create_attendance_trend,
         create_attendance_vs_performance_scatter,
         create_enrollment_report,
         create_performance_distribution,
+        create_school_category_chart,
         create_school_performance_comparison,
+        generate_aggregated_only_report,
         generate_insight_report,
     )
 except ImportError:
     from explore import (
+        AGGREGATED_METRICS_REQUIRED_COLUMNS,
         DEFAULT_EXPECTED_DAILY_HOURS,
         DEFAULT_PASS_THRESHOLD,
         compute_enrollment_stats,
         compute_monthly_attendance,
         compute_performance_stats,
+        compute_school_category_comparison,
         filter_valid_aggregated_metrics,
         filter_valid_attendance,
         get_lowest_attendance_schools,
         get_school_attendance_summary,
         load_cleaned_data,
+        load_csv,
         load_performance_data,
         merge_attendance_and_performance,
     )
     from visualize import (
         append_performance_report,
         consolidate_final_report,
+        create_aggregated_metrics_chart,
         create_attendance_heatmap,
         create_attendance_trend,
         create_attendance_vs_performance_scatter,
         create_enrollment_report,
         create_performance_distribution,
+        create_school_category_chart,
         create_school_performance_comparison,
+        generate_aggregated_only_report,
         generate_insight_report,
     )
 
@@ -185,6 +197,47 @@ def run_performance_pipeline(
     return {"report": saved_report, **charts}
 
 
+def run_aggregated_only_pipeline(
+    aggregated_metrics_path: Path = DEFAULT_AGGREGATED_METRICS_PATH,
+    output_dir: Path = DEFAULT_OUTPUT_DIR,
+    data_note: Optional[str] = None,
+) -> Dict[str, Path]:
+    """Read aggregated_metrics.csv, generate overview charts, and compile final_report.md."""
+    raw_metrics_df = load_csv(
+        aggregated_metrics_path,
+        AGGREGATED_METRICS_REQUIRED_COLUMNS,
+        "Aggregated metrics CSV",
+    )
+    agg_metrics_df = filter_valid_aggregated_metrics(raw_metrics_df)
+    category_col, category_df = compute_school_category_comparison(raw_metrics_df)
+
+    out_dir = Path(output_dir)
+    charts_dir = out_dir / "charts"
+    report_path = out_dir / "final_report.md"
+
+    overview_chart = create_aggregated_metrics_chart(agg_metrics_df, output_dir=charts_dir)
+    outputs: Dict[str, Path] = {"aggregated_metrics_overview": overview_chart}
+    category_chart: Optional[Path] = None
+    if category_col and not category_df.empty:
+        category_chart = create_school_category_chart(
+            category_df,
+            category_col=category_col,
+            output_dir=charts_dir,
+        )
+        outputs["school_category_comparison"] = category_chart
+
+    saved_report = generate_aggregated_only_report(
+        agg_metrics_df=agg_metrics_df,
+        chart_path=overview_chart,
+        output_path=report_path,
+        category_col=category_col,
+        category_df=category_df,
+        category_chart_path=category_chart,
+        data_note=data_note,
+    )
+    return {"report": saved_report, **outputs}
+
+
 def run_consolidate_pipeline(
     enrollment_path: Path = DEFAULT_ENROLLMENT_PATH,
     attendance_path: Path = DEFAULT_ATTENDANCE_PATH,
@@ -244,14 +297,31 @@ def run_consolidate_pipeline(
             if corr_val == corr_val:
                 corr = round(float(corr_val), 2)
 
+        agg_metrics_df = filter_valid_aggregated_metrics(raw_metrics_df)
+        overview_chart = create_aggregated_metrics_chart(agg_metrics_df, output_dir=charts_dir)
+        outputs["aggregated_metrics_overview"] = overview_chart
+
+        category_col, category_df = compute_school_category_comparison(raw_metrics_df)
+        category_chart: Optional[Path] = None
+        if category_col and not category_df.empty:
+            category_chart = create_school_category_chart(
+                category_df,
+                category_col=category_col,
+                output_dir=charts_dir,
+            )
+            outputs["school_category_comparison"] = category_chart
+
         structured_metrics = {
             "enrollment": compute_enrollment_stats(enrollment_df),
             "monthly_attendance": monthly_att,
             "school_summary": get_school_attendance_summary(monthly_att),
             "lowest_schools": get_lowest_attendance_schools(monthly_att, top_n=top_n),
             "performance": compute_performance_stats(perf_df, pass_threshold=pass_threshold, low_exams_n=low_exams_n),
-            "aggregated_metrics": filter_valid_aggregated_metrics(raw_metrics_df),
+            "aggregated_metrics": agg_metrics_df,
             "attendance_score_correlation": corr,
+            "school_category_col": category_col,
+            "school_category_df": category_df,
+            "school_category_chart_path": category_chart,
         }
 
     consolidated_path, missing_charts = consolidate_final_report(
@@ -276,7 +346,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mode",
-        choices=("auto", "enrollment-attendance", "performance", "all", "consolidate"),
+        choices=("auto", "enrollment-attendance", "performance", "aggregated", "all", "consolidate"),
         default="auto",
         help="Which analysis workflow to execute (default: auto)",
     )
@@ -353,6 +423,8 @@ def _resolve_mode(args: argparse.Namespace) -> str:
 
     if has_ea_args and has_perf_args:
         return "consolidate"
+    if args.aggregated_metrics is not None and args.performance is None:
+        return "aggregated"
     if has_perf_args:
         return "performance"
     if has_ea_args:
@@ -364,6 +436,8 @@ def _resolve_mode(args: argparse.Namespace) -> str:
         return "consolidate"
     if has_default_perf:
         return "performance"
+    if DEFAULT_AGGREGATED_METRICS_PATH.exists():
+        return "aggregated"
     if (Path(args.output_dir) / "final_report.md").exists() and not has_default_ea:
         return "consolidate"
     return "enrollment-attendance"
@@ -396,6 +470,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 output_dir=args.output_dir,
                 expected_daily_hours=args.expected_hours,
                 top_n=args.top_n,
+                data_note=args.data_note,
+            )
+        elif mode == "aggregated":
+            outputs = run_aggregated_only_pipeline(
+                aggregated_metrics_path=args.aggregated_metrics or DEFAULT_AGGREGATED_METRICS_PATH,
+                output_dir=args.output_dir,
                 data_note=args.data_note,
             )
         elif mode == "performance":

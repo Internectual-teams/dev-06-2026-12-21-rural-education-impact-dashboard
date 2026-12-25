@@ -38,6 +38,7 @@ AGGREGATED_METRICS_REQUIRED_COLUMNS = (
 
 DEFAULT_EXPECTED_DAILY_HOURS = 8.0
 DEFAULT_PASS_THRESHOLD = 40.0
+SCHOOL_CATEGORY_CANDIDATES = ("school_category", "category", "school_type")
 
 
 def _validate_columns(
@@ -492,3 +493,54 @@ def merge_attendance_and_performance(
         merged[col] = merged[col].round(2)
 
     return merged[columns]
+
+
+def compute_school_category_comparison(
+    aggregated_metrics_df: pd.DataFrame,
+) -> Tuple[Optional[str], pd.DataFrame]:
+    """Compare performance metrics across school categories if a category column exists.
+
+    Looks for an optional column matching ``SCHOOL_CATEGORY_CANDIDATES``
+    (``school_category``, ``category``, or ``school_type``). Returns
+    ``(column_name, summary_df)`` or ``(None, empty_df)`` when unavailable.
+    """
+    columns = [
+        "school_category",
+        "school_count",
+        "total_enrollment",
+        "avg_attendance_hours",
+        "avg_pass_rate_pct",
+    ]
+    category_col = next(
+        (col for col in SCHOOL_CATEGORY_CANDIDATES if col in aggregated_metrics_df.columns),
+        None,
+    )
+    if category_col is None or aggregated_metrics_df.empty:
+        return None, pd.DataFrame(columns=columns)
+
+    valid_df = filter_valid_aggregated_metrics(aggregated_metrics_df)
+    if valid_df.empty:
+        return None, pd.DataFrame(columns=columns)
+
+    valid_df = valid_df.copy()
+    valid_df["school_category"] = _normalize_id(valid_df[category_col])
+    valid_df = valid_df.dropna(subset=["school_category"])
+    if valid_df.empty:
+        return None, pd.DataFrame(columns=columns)
+
+    valid_df["school_category"] = valid_df["school_category"].astype(str)
+    grouped = (
+        valid_df.groupby("school_category", as_index=False)
+        .agg(
+            school_count=("school_id", "nunique"),
+            total_enrollment=("enrollment_count", "sum"),
+            avg_attendance_hours=("avg_attendance_hours", "mean"),
+            avg_pass_rate_pct=("pass_rate_pct", "mean"),
+        )
+        .sort_values(by=["avg_pass_rate_pct", "school_category"], ascending=[False, True])
+        .reset_index(drop=True)
+    )
+    grouped["total_enrollment"] = grouped["total_enrollment"].round(0).astype(int)
+    grouped["avg_attendance_hours"] = grouped["avg_attendance_hours"].round(2)
+    grouped["avg_pass_rate_pct"] = grouped["avg_pass_rate_pct"].round(2)
+    return category_col, grouped[columns]

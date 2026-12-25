@@ -45,8 +45,12 @@ Shiksha Sahyog Foundation works to improve educational outcomes in underserved r
 |   |   |-- __init__.py
 |   |   |-- explore.py
 |   |   |-- visualize.py
+|   |   |-- main.py
+|   |-- tests/
+|   |   |-- test_eda.py
 |   |-- requirements.txt
 |   |-- data/
+|   |   |-- charts/
 |   |   |-- final_report.md
 ```
 
@@ -113,8 +117,35 @@ Shiksha Sahyog Foundation works to improve educational outcomes in underserved r
 ## Running the Product
 1.  **Run the Mock API:** Navigate to `shiksha_sahyog_api/` and run `python main.py`. This will start a mock server providing sample data.
 2.  **Run Data Analytics Pipeline:** Navigate to `data_analytics_pipeline/` and run `python src/main.py` (or equivalent script to trigger cleaning and aggregation). This will process raw data (using sample files) and generate `aggregated_metrics.csv`.
-3.  **Run EDA & Visualization:** Navigate to `eda_visualization/` and run `python src/main.py` (or equivalent script to generate reports). This will consume `aggregated_metrics.csv` and produce `final_report.md`.
-4.  **View Results:** Open `eda_visualization/data/final_report.md` to view the generated insights and visualizations.
+3.  **Run EDA & Visualization (Final Report Generation):**
+    ```bash
+    cd eda_visualization
+    pip install -r requirements.txt
+    python src/main.py
+    ```
+    By default, `src/main.py` auto-detects available pipeline outputs under `data_analytics_pipeline/data/` and generates all charts under `eda_visualization/data/charts/` along with the consolidated deliverable `eda_visualization/data/final_report.md`:
+    - **Full report (all 4 CSVs available):** `python src/main.py --mode consolidate`
+    - **Aggregated metrics only (`aggregated_metrics.csv`):** `python src/main.py --mode aggregated`
+    - **Enrollment & attendance only:** `python src/main.py --mode enrollment-attendance`
+    - **Performance & aggregated metrics only:** `python src/main.py --mode performance`
+
+    Optional flags for custom file paths and thresholds:
+    ```bash
+    python src/main.py \
+      --enrollment <path/to/cleaned_enrollment.csv> \
+      --attendance <path/to/cleaned_attendance.csv> \
+      --performance <path/to/cleaned_performance.csv> \
+      --aggregated-metrics <path/to/aggregated_metrics.csv> \
+      --expected-hours 8.0 \
+      --pass-threshold 40.0
+    ```
+    If `aggregated_metrics.csv` includes an optional `school_category`, `category`, or `school_type` column, the script automatically adds a **School Category Performance Comparison** table and chart.
+
+    To run the automated test suite:
+    ```bash
+    python -m unittest discover -s eda_visualization/tests -v
+    ```
+4.  **View Results:** Open `eda_visualization/data/final_report.md` to view the generated insights, strategic recommendations, and embedded visualizations.
 
 ## How we work
 

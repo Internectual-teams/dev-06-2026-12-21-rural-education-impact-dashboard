@@ -16,6 +16,7 @@ from explore import (  # noqa: E402
     compute_enrollment_stats,
     compute_monthly_attendance,
     compute_performance_stats,
+    compute_school_category_comparison,
     filter_valid_aggregated_metrics,
     get_lowest_attendance_schools,
     load_cleaned_data,
@@ -593,8 +594,8 @@ class TestEdaVisualization(unittest.TestCase):
             self.assertEqual(second_pass.count("## 6. Summary & Strategic Recommendations"), 1)
             self.assertEqual(second_pass.count("## Visualizations Index"), 1)
 
-            # All 6 chart links resolve and are marked Included
-            self.assertEqual(second_pass.count("| Included |"), 6)
+            # All 7 chart links resolve and are marked Included
+            self.assertEqual(second_pass.count("| Included |"), 7)
 
     def test_consolidate_missing_report_and_missing_chart(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -631,6 +632,74 @@ class TestEdaVisualization(unittest.TestCase):
             )
             self.assertEqual(missing, ["attendance_heatmap.png"])
             self.assertIn("| Missing |", report_path.read_text(encoding="utf-8"))
+
+    def test_aggregated_only_and_school_category_comparison(self):
+        # Without a category column -> gracefully returns (None, empty)
+        no_cat_df = pd.DataFrame(
+            [
+                {"school_id": "SCH01", "avg_attendance_hours": 6.5, "pass_rate": 0.85, "enrollment_count": 150},
+            ]
+        )
+        col_none, empty_cat = compute_school_category_comparison(no_cat_df)
+        self.assertIsNone(col_none)
+        self.assertTrue(empty_cat.empty)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cat_csv = tmp_path / "aggregated_metrics_with_category.csv"
+            cat_csv.write_text(
+                "\n".join(
+                    [
+                        "school_id,avg_attendance_hours,pass_rate,enrollment_count,school_category",
+                        "SCH01,7.0,0.90,150,Semi-Urban",
+                        "SCH02,5.0,0.60,120,Rural",
+                        "SCH03,4.0,0.40,100,Rural",
+                        "SCH04,6.4,0.80,140,Semi-Urban",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            out_dir = tmp_path / "agg_out"
+
+            # Passing only --aggregated-metrics auto-selects aggregated mode
+            rc = main(["--aggregated-metrics", str(cat_csv), "--output-dir", str(out_dir)])
+            self.assertEqual(rc, 0)
+
+            report_path = out_dir / "final_report.md"
+            content = report_path.read_text(encoding="utf-8")
+            self.assertIn("School Category Performance Comparison", content)
+            self.assertIn("Semi-Urban", content)
+            self.assertIn("Rural", content)
+            self.assertIn("85.00%", content)  # mean of 90% and 80%
+            self.assertIn("50.00%", content)  # mean of 60% and 40%
+            self.assertTrue((out_dir / "charts" / "aggregated_metrics_overview.png").exists())
+            self.assertTrue((out_dir / "charts" / "school_category_comparison.png").exists())
+
+            # Full 4-CSV consolidate mode with category column includes all 8 charts
+            e_path, a_path = _write_sample_csvs(tmp_path)
+            p_path, _ = _write_sample_performance_csvs(tmp_path)
+            full_out = tmp_path / "full_out"
+            rc_full = main(
+                [
+                    "--mode",
+                    "consolidate",
+                    "--enrollment",
+                    str(e_path),
+                    "--attendance",
+                    str(a_path),
+                    "--performance",
+                    str(p_path),
+                    "--aggregated-metrics",
+                    str(cat_csv),
+                    "--output-dir",
+                    str(full_out),
+                ]
+            )
+            self.assertEqual(rc_full, 0)
+            full_text = (full_out / "final_report.md").read_text(encoding="utf-8")
+            self.assertIn("School Category Performance Comparison", full_text)
+            self.assertIn("school_category_comparison.png", full_text)
+            self.assertEqual(full_text.count("| Included |"), 8)
 
 
 if __name__ == "__main__":

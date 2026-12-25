@@ -987,7 +987,284 @@ EXPECTED_REPORT_CHARTS: Tuple[Tuple[str, str, str], ...] = (
     ("Exam Score Distribution", "Section 5 — Performance", "performance_distribution.png"),
     ("School Performance Comparison", "Section 5 — Performance", "school_performance_comparison.png"),
     ("Attendance vs. Exam Score Scatter", "Section 5 — Performance", "attendance_vs_performance.png"),
+    ("Aggregated School Metrics Overview", "Executive Summary — Aggregated KPIs", "aggregated_metrics_overview.png"),
 )
+
+
+def create_aggregated_metrics_chart(
+    agg_metrics_df: pd.DataFrame,
+    output_dir: Optional[Path] = None,
+    filename: str = "aggregated_metrics_overview.png",
+) -> Path:
+    """Generate a 3-panel bar chart overview directly from aggregated_metrics.csv."""
+    charts_dir = _ensure_dir(output_dir if output_dir is not None else DEFAULT_OUTPUT_DIR / "charts")
+    chart_path = charts_dir / filename
+
+    panels = [
+        ("enrollment_count", "Enrollment Count", "Students", "#2E6F95", "{:.0f}"),
+        ("avg_attendance_hours", "Avg. Attendance Hours", "Hours", "#3B9A9C", "{:.2f}"),
+        ("pass_rate_pct", "Reported Pass Rate (%)", "Pass Rate (%)", "#E07A5F", "{:.1f}%"),
+    ]
+
+    fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+    if agg_metrics_df.empty:
+        for ax, (_, title, _, _, _) in zip(axes, panels):
+            ax.text(0.5, 0.5, "No Data", ha="center", va="center", fontsize=12)
+            ax.set_title(title)
+            ax.axis("off")
+    else:
+        ordered = agg_metrics_df.sort_values(by="school_id")
+        schools = ordered["school_id"].astype(str)
+        for ax, (col, title, ylabel, color, fmt) in zip(axes, panels):
+            values = ordered[col].astype(float)
+            bars = ax.bar(schools, values, color=color, edgecolor="white")
+            ax.set_title(title, fontsize=12, fontweight="bold")
+            ax.set_xlabel("School ID")
+            ax.set_ylabel(ylabel)
+            top = 108.0 if col == "pass_rate_pct" else (float(values.max()) * 1.18 if len(values) else 1.0)
+            ax.set_ylim(0, max(top, 1.0))
+            if col == "enrollment_count":
+                ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+            ax.tick_params(axis="x", rotation=20)
+            for bar in bars:
+                h = bar.get_height()
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    h,
+                    fmt.format(h),
+                    ha="center",
+                    va="bottom",
+                    fontsize=9,
+                )
+
+    fig.suptitle(
+        "Aggregated School Metrics Overview (aggregated_metrics.csv)",
+        fontsize=14,
+        fontweight="bold",
+        y=1.02,
+    )
+    plt.tight_layout()
+    fig.savefig(chart_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return chart_path
+
+
+def create_school_category_chart(
+    category_df: pd.DataFrame,
+    category_col: str,
+    output_dir: Optional[Path] = None,
+    filename: str = "school_category_comparison.png",
+) -> Path:
+    """Generate side-by-side bar charts comparing metrics across school categories."""
+    charts_dir = _ensure_dir(output_dir if output_dir is not None else DEFAULT_OUTPUT_DIR / "charts")
+    chart_path = charts_dir / filename
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.8))
+    if category_df.empty:
+        for ax in axes:
+            ax.text(0.5, 0.5, "No Category Data", ha="center", va="center", fontsize=12)
+            ax.axis("off")
+    else:
+        cats = category_df["school_category"].astype(str)
+        specs = [
+            (axes[0], "avg_pass_rate_pct", "Avg. Pass Rate (%) by Category", "Pass Rate (%)", "#3B9A9C", "{:.1f}%", 108.0),
+            (axes[1], "avg_attendance_hours", "Avg. Attendance Hours by Category", "Hours", "#2E6F95", "{:.2f}", float(category_df["avg_attendance_hours"].max()) * 1.2),
+        ]
+        for ax, col, title, ylabel, color, fmt, y_max in specs:
+            vals = category_df[col].astype(float)
+            bars = ax.bar(cats, vals, color=color, edgecolor="white")
+            ax.set_title(title, fontsize=12, fontweight="bold")
+            ax.set_xlabel(category_col.replace("_", " ").title())
+            ax.set_ylabel(ylabel)
+            ax.set_ylim(0, max(y_max, 1.0))
+            ax.tick_params(axis="x", rotation=20)
+            for bar in bars:
+                h = bar.get_height()
+                ax.text(
+                    bar.get_x() + bar.get_width() / 2,
+                    h,
+                    fmt.format(h),
+                    ha="center",
+                    va="bottom",
+                    fontsize=9,
+                )
+
+    fig.suptitle("Performance Comparison Across School Categories", fontsize=14, fontweight="bold", y=1.02)
+    plt.tight_layout()
+    fig.savefig(chart_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return chart_path
+
+
+def _format_school_category_section(
+    category_col: Optional[str],
+    category_df: Optional[pd.DataFrame],
+    report_dir: Path,
+    category_chart_path: Optional[Path] = None,
+) -> List[str]:
+    """Render the optional School Category Performance Comparison Markdown section."""
+    lines = ["### School Category Performance Comparison", ""]
+    if not category_col or category_df is None or category_df.empty:
+        lines.extend(
+            [
+                (
+                    "_No optional school-category column (`school_category`, `category`, or "
+                    "`school_type`) was found in the current `aggregated_metrics.csv`. "
+                    "When that column is added, this section automatically displays category-level "
+                    "pass-rate and attendance comparisons._"
+                ),
+                "",
+            ]
+        )
+        return lines
+
+    lines.extend(
+        [
+            f"Grouped by **`{category_col}`** from `aggregated_metrics.csv`:",
+            "",
+            _df_to_markdown(
+                category_df,
+                ["school_category", "school_count", "total_enrollment", "avg_attendance_hours", "avg_pass_rate_pct"],
+                ["School Category", "Schools", "Total Enrollment", "Avg. Attendance Hours", "Avg. Pass Rate (%)"],
+                {
+                    "avg_attendance_hours": lambda v: f"{float(v):.2f}",
+                    "avg_pass_rate_pct": lambda v: f"{float(v):.2f}%",
+                },
+            ),
+            "",
+        ]
+    )
+    if len(category_df) >= 2:
+        top_cat = category_df.iloc[0]
+        low_cat = category_df.iloc[-1]
+        lines.extend(
+            [
+                (
+                    f"- **Category gap:** `{top_cat['school_category']}` led with a "
+                    f"{float(top_cat['avg_pass_rate_pct']):.2f}% average pass rate "
+                    f"({float(top_cat['avg_attendance_hours']):.2f} hrs), compared to "
+                    f"`{low_cat['school_category']}` at {float(low_cat['avg_pass_rate_pct']):.2f}% "
+                    f"({float(low_cat['avg_attendance_hours']):.2f} hrs)."
+                ),
+                "",
+            ]
+        )
+    if category_chart_path is not None and Path(category_chart_path).exists():
+        rel_link = _relative_chart_link(category_chart_path, report_dir)
+        lines.extend([f"![School Category Performance Comparison]({rel_link})", ""])
+    return lines
+
+
+def generate_aggregated_only_report(
+    agg_metrics_df: pd.DataFrame,
+    chart_path: Path,
+    output_path: Optional[Path] = None,
+    category_col: Optional[str] = None,
+    category_df: Optional[pd.DataFrame] = None,
+    category_chart_path: Optional[Path] = None,
+    data_note: Optional[str] = None,
+) -> Path:
+    """Generate a complete standalone final_report.md from aggregated_metrics.csv."""
+    report_path = Path(output_path) if output_path is not None else DEFAULT_OUTPUT_DIR / "final_report.md"
+    _ensure_dir(report_path.parent)
+
+    total_enrollment = int(round(float(agg_metrics_df["enrollment_count"].sum()))) if not agg_metrics_df.empty else 0
+    mean_hours = f"{agg_metrics_df['avg_attendance_hours'].mean():.2f} hrs" if not agg_metrics_df.empty else "N/A"
+    mean_pass = f"{agg_metrics_df['pass_rate_pct'].mean():.2f}%" if not agg_metrics_df.empty else "N/A"
+    school_count = int(agg_metrics_df["school_id"].nunique()) if not agg_metrics_df.empty else 0
+
+    lines: List[str] = [
+        "# Rural Education Impact Dashboard — Final Insight Report",
+        "",
+        "**Client:** Shiksha Sahyog Foundation  ",
+        "**Team:** Team-epsilon · EDA & Visualization (Reporting & Storytelling)  ",
+        "**Ticket:** `DA-0002-W5-04` (Aggregated Metrics Report)  ",
+        f"**Generated:** {date.today().isoformat()}",
+        "",
+    ]
+    if data_note:
+        lines.extend([f"> **Note:** {data_note}", ""])
+
+    rel_chart = _relative_chart_link(chart_path, report_path.parent)
+    lines.extend(
+        [
+            "## Introduction",
+            "",
+            (
+                "This report summarizes school-level key performance indicators from "
+                "`aggregated_metrics.csv` for **Shiksha Sahyog Foundation**'s rural education "
+                "programs, enabling stakeholders to compare enrollment, attendance, and pass rates "
+                "across participating schools."
+            ),
+            "",
+            "## Executive Summary & Key Aggregated Metrics",
+            "",
+            "| Metric | Value |",
+            "| --- | --- |",
+            f"| Schools Covered | {school_count} |",
+            f"| Total Enrollment | {total_enrollment} |",
+            f"| Mean School Attendance Hours | {mean_hours} |",
+            f"| Mean Reported Pass Rate | {mean_pass} |",
+            "",
+            "### Key School KPIs (`aggregated_metrics.csv`)",
+            "",
+            _df_to_markdown(
+                agg_metrics_df,
+                ["school_id", "avg_attendance_hours", "pass_rate_pct", "enrollment_count"],
+                ["School ID", "Avg. Attendance Hours", "Reported Pass Rate (%)", "Enrollment Count"],
+                {
+                    "avg_attendance_hours": lambda v: f"{float(v):.2f}",
+                    "pass_rate_pct": lambda v: f"{float(v):.2f}%",
+                    "enrollment_count": lambda v: f"{int(round(float(v)))}",
+                },
+            ),
+            "",
+            "### Visualization: Aggregated School Metrics Overview",
+            "",
+            f"![Aggregated School Metrics Overview]({rel_chart})",
+            "",
+        ]
+    )
+
+    lines.extend(
+        _format_school_category_section(
+            category_col=category_col,
+            category_df=category_df,
+            report_dir=report_path.parent,
+            category_chart_path=category_chart_path,
+        )
+    )
+
+    lines.extend(["## Key Insights & Recommendations", ""])
+    if not agg_metrics_df.empty:
+        by_pass = agg_metrics_df.sort_values(by=["pass_rate_pct", "school_id"], ascending=[True, True])
+        lowest = by_pass.iloc[0]
+        highest = by_pass.iloc[-1]
+        lines.extend(
+            [
+                (
+                    f"- **Top-performing school:** `{highest['school_id']}` leads with a "
+                    f"{float(highest['pass_rate_pct']):.2f}% pass rate and "
+                    f"{float(highest['avg_attendance_hours']):.2f} avg. attendance hours."
+                ),
+                (
+                    f"- **Priority support school:** `{lowest['school_id']}` has the lowest pass rate "
+                    f"({float(lowest['pass_rate_pct']):.2f}%) and "
+                    f"{float(lowest['avg_attendance_hours']):.2f} avg. attendance hours."
+                ),
+                (
+                    "- **Next step:** Provide `cleaned_enrollment.csv`, `cleaned_attendance.csv`, and "
+                    "`cleaned_performance.csv` alongside `aggregated_metrics.csv` and re-run "
+                    "`python src/main.py` to generate the full multi-section report."
+                ),
+            ]
+        )
+    else:
+        lines.append("- No valid rows found in `aggregated_metrics.csv` to generate insights.")
+
+    lines.append("")
+    report_path.write_text("\n".join(lines), encoding="utf-8")
+    return report_path
 
 
 def _extract_markdown_table(text: str, heading: str) -> List[Dict[str, str]]:
@@ -1217,11 +1494,15 @@ def consolidate_final_report(
         inherited_notes.append(data_note)
     else:
         for match in re.findall(r"> \*\*Note:\*\* (.+)", existing_text):
-            cleaned = match.strip()
-            if cleaned not in inherited_notes:
-                inherited_notes.append(cleaned)
+            for part in match.split(" | "):
+                cleaned = part.strip()
+                if cleaned and cleaned not in inherited_notes:
+                    inherited_notes.append(cleaned)
 
     metrics = _build_executive_metrics(existing_text, structured_metrics=structured_metrics)
+    category_col = (structured_metrics or {}).get("school_category_col")
+    category_df = (structured_metrics or {}).get("school_category_df")
+    category_chart_path = (structured_metrics or {}).get("school_category_chart_path")
 
     # Extract body sections cleanly without duplicating previous ticket headers or recommendations.
     ea_body = _extract_section_body(
@@ -1241,7 +1522,12 @@ def consolidate_final_report(
         "| Visualization | Section | File | Status |",
         "| --- | --- | --- | --- |",
     ]
-    for title, section_label, filename in EXPECTED_REPORT_CHARTS:
+    expected_charts = list(EXPECTED_REPORT_CHARTS)
+    if category_chart_path is not None and Path(category_chart_path).exists():
+        expected_charts.append(
+            ("School Category Performance Comparison", "Executive Summary — Categories", Path(category_chart_path).name)
+        )
+    for title, section_label, filename in expected_charts:
         candidate = target_charts_dir / filename
         rel_link = _relative_chart_link(candidate, target_path.parent)
         if candidate.exists() and candidate.stat().st_size > 0:
@@ -1269,7 +1555,7 @@ def consolidate_final_report(
         subject = metrics["lowest_exam_name"]
         avg_s = metrics["lowest_exam_score"]
         pass_s = (
-            f" (pass rate: {metrics['lowest_exam_pass_rate']:.2f}%)"
+            f", pass rate: {metrics['lowest_exam_pass_rate']:.2f}%"
             if metrics["lowest_exam_pass_rate"] is not None
             else ""
         )
@@ -1311,13 +1597,13 @@ def consolidate_final_report(
         "",
         "**Client:** Shiksha Sahyog Foundation  ",
         "**Team:** Team-epsilon · EDA & Visualization (Reporting & Storytelling)  ",
-        "**Tickets Consolidated:** `DA-0002-W5-01`, `DA-0002-W5-02`, `DA-0002-W5-03`  ",
+        "**Tickets Consolidated:** `DA-0002-W5-01`, `DA-0002-W5-02`, `DA-0002-W5-03`, `DA-0002-W5-04`  ",
         f"**Generated:** {date.today().isoformat()}",
         "",
     ]
 
     if inherited_notes:
-        lines.extend([f"> **Note:** {' | '.join(inherited_notes)}", ""])
+        lines.extend([f"> **Note:** {' '.join(inherited_notes)}", ""])
 
     lines.extend(
         [
@@ -1334,6 +1620,7 @@ def consolidate_final_report(
             "### Contents",
             "",
             "- [Executive Summary & Key Aggregated Metrics](#executive-summary--key-aggregated-metrics)",
+            "- [School Category Performance Comparison](#school-category-performance-comparison)",
             "- [1. Student Enrollment Analysis](#1-student-enrollment-analysis)",
             "- [2. Monthly Attendance Analysis](#2-monthly-attendance-analysis)",
             "- [3. Low-Attendance Schools](#3-low-attendance-schools-top-3-lowest)",
@@ -1384,6 +1671,28 @@ def consolidate_final_report(
                 f"| {row.get('School ID', '')} | {row.get('Avg. Attendance Hours', '')} | "
                 f"{row.get('Reported Pass Rate (%)', '')} | {row.get('Enrollment Count', '')} |"
             )
+
+    overview_chart = target_charts_dir / "aggregated_metrics_overview.png"
+    if overview_chart.exists() and overview_chart.stat().st_size > 0:
+        rel_overview = _relative_chart_link(overview_chart, target_path.parent)
+        lines.extend(
+            [
+                "",
+                "### Visualization: Aggregated School Metrics Overview",
+                "",
+                f"![Aggregated School Metrics Overview]({rel_overview})",
+            ]
+        )
+
+    lines.append("")
+    lines.extend(
+        _format_school_category_section(
+            category_col=category_col,
+            category_df=category_df,
+            report_dir=target_path.parent,
+            category_chart_path=category_chart_path,
+        )
+    )
 
     if ea_body:
         lines.extend(["", "---", "", ea_body])
