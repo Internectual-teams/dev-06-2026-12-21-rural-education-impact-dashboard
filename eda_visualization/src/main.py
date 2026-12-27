@@ -1,4 +1,4 @@
-"""CLI entrypoint for EDA & Visualization (ticket DA-0002-W5-01)."""
+"""CLI entrypoint for EDA & Visualization (tickets DA-0002-W5-01 and DA-0002-W5-02)."""
 
 import argparse
 import sys
@@ -9,38 +9,58 @@ PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = PACKAGE_ROOT.parent
 DEFAULT_ENROLLMENT_PATH = REPO_ROOT / "data_analytics_pipeline" / "data" / "cleaned_enrollment.csv"
 DEFAULT_ATTENDANCE_PATH = REPO_ROOT / "data_analytics_pipeline" / "data" / "cleaned_attendance.csv"
+DEFAULT_PERFORMANCE_PATH = REPO_ROOT / "data_analytics_pipeline" / "data" / "cleaned_performance.csv"
+DEFAULT_AGGREGATED_METRICS_PATH = REPO_ROOT / "data_analytics_pipeline" / "data" / "aggregated_metrics.csv"
 DEFAULT_OUTPUT_DIR = PACKAGE_ROOT / "data"
 
 try:
     from .explore import (
         DEFAULT_EXPECTED_DAILY_HOURS,
+        DEFAULT_PASS_THRESHOLD,
         compute_enrollment_stats,
         compute_monthly_attendance,
+        compute_performance_stats,
+        filter_valid_aggregated_metrics,
         filter_valid_attendance,
         get_lowest_attendance_schools,
         get_school_attendance_summary,
         load_cleaned_data,
+        load_performance_data,
+        merge_attendance_and_performance,
     )
     from .visualize import (
+        append_performance_report,
         create_attendance_heatmap,
         create_attendance_trend,
+        create_attendance_vs_performance_scatter,
         create_enrollment_report,
+        create_performance_distribution,
+        create_school_performance_comparison,
         generate_insight_report,
     )
 except ImportError:
     from explore import (
         DEFAULT_EXPECTED_DAILY_HOURS,
+        DEFAULT_PASS_THRESHOLD,
         compute_enrollment_stats,
         compute_monthly_attendance,
+        compute_performance_stats,
+        filter_valid_aggregated_metrics,
         filter_valid_attendance,
         get_lowest_attendance_schools,
         get_school_attendance_summary,
         load_cleaned_data,
+        load_performance_data,
+        merge_attendance_and_performance,
     )
     from visualize import (
+        append_performance_report,
         create_attendance_heatmap,
         create_attendance_trend,
+        create_attendance_vs_performance_scatter,
         create_enrollment_report,
+        create_performance_distribution,
+        create_school_performance_comparison,
         generate_insight_report,
     )
 
@@ -95,25 +115,111 @@ def run_pipeline(
     return {"report": saved_report, **charts}
 
 
+def run_performance_pipeline(
+    performance_path: Path = DEFAULT_PERFORMANCE_PATH,
+    aggregated_metrics_path: Path = DEFAULT_AGGREGATED_METRICS_PATH,
+    output_dir: Path = DEFAULT_OUTPUT_DIR,
+    pass_threshold: float = DEFAULT_PASS_THRESHOLD,
+    low_exams_n: int = 3,
+    data_note: Optional[str] = None,
+) -> Dict[str, Path]:
+    """Load performance & aggregated metrics CSVs, render charts, and append to final_report.md."""
+    performance_df, raw_metrics_df = load_performance_data(
+        performance_path,
+        aggregated_metrics_path,
+    )
+    agg_metrics_df = filter_valid_aggregated_metrics(raw_metrics_df)
+    perf_stats = compute_performance_stats(
+        performance_df,
+        pass_threshold=pass_threshold,
+        low_exams_n=low_exams_n,
+    )
+    school_comparison = merge_attendance_and_performance(
+        performance_df,
+        raw_metrics_df,
+    )
+
+    correlation: Optional[float] = None
+    if (
+        len(school_comparison) >= 2
+        and school_comparison["avg_attendance_hours"].nunique() >= 2
+        and school_comparison["avg_score_pct"].nunique() >= 2
+    ):
+        corr_val = school_comparison["avg_attendance_hours"].corr(
+            school_comparison["avg_score_pct"]
+        )
+        if corr_val == corr_val:  # not NaN
+            correlation = round(float(corr_val), 2)
+
+    out_dir = Path(output_dir)
+    charts_dir = out_dir / "charts"
+    report_path = out_dir / "final_report.md"
+
+    dist_chart = create_performance_distribution(perf_stats, output_dir=charts_dir)
+    school_chart = create_school_performance_comparison(
+        perf_stats["by_school"],
+        output_dir=charts_dir,
+        pass_threshold=pass_threshold,
+    )
+    scatter_chart = create_attendance_vs_performance_scatter(
+        school_comparison,
+        output_dir=charts_dir,
+    )
+
+    charts = {
+        "performance_distribution": dist_chart,
+        "school_performance_comparison": school_chart,
+        "attendance_vs_performance": scatter_chart,
+    }
+    metrics = {
+        "performance": perf_stats,
+        "aggregated_metrics": agg_metrics_df,
+        "school_comparison": school_comparison,
+        "attendance_score_correlation": correlation,
+        "data_note": data_note,
+    }
+
+    saved_report = append_performance_report(charts, metrics, output_path=report_path)
+    return {"report": saved_report, **charts}
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the command-line argument parser."""
     parser = argparse.ArgumentParser(
         description=(
-            "Generate student enrollment and attendance insights, charts, "
+            "Generate enrollment, attendance, and performance insights, charts, "
             "and final_report.md from cleaned CSV files."
         )
     )
     parser.add_argument(
+        "--mode",
+        choices=("auto", "enrollment-attendance", "performance", "all"),
+        default="auto",
+        help="Which analysis workflow to execute (default: auto)",
+    )
+    parser.add_argument(
         "--enrollment",
         type=Path,
-        default=DEFAULT_ENROLLMENT_PATH,
+        default=None,
         help="Path to cleaned_enrollment.csv",
     )
     parser.add_argument(
         "--attendance",
         type=Path,
-        default=DEFAULT_ATTENDANCE_PATH,
+        default=None,
         help="Path to cleaned_attendance.csv",
+    )
+    parser.add_argument(
+        "--performance",
+        type=Path,
+        default=None,
+        help="Path to cleaned_performance.csv",
+    )
+    parser.add_argument(
+        "--aggregated-metrics",
+        type=Path,
+        default=None,
+        help="Path to aggregated_metrics.csv",
     )
     parser.add_argument(
         "--output-dir",
@@ -128,32 +234,84 @@ def build_parser() -> argparse.ArgumentParser:
         help="Expected daily attended hours used to compute attendance rate (default: 8.0)",
     )
     parser.add_argument(
+        "--pass-threshold",
+        type=float,
+        default=DEFAULT_PASS_THRESHOLD,
+        help="Percentage score threshold to count as passing (default: 40.0)",
+    )
+    parser.add_argument(
         "--top-n",
         type=int,
         default=3,
         help="Number of lowest-attendance schools to list in the summary table (default: 3)",
     )
     parser.add_argument(
+        "--low-exams-n",
+        type=int,
+        default=3,
+        help="Number of lowest-scoring exams/subjects to list in the summary table (default: 3)",
+    )
+    parser.add_argument(
         "--data-note",
         type=str,
         default=None,
-        help="Optional note banner displayed at the top of final_report.md",
+        help="Optional note banner displayed in final_report.md",
     )
     return parser
 
 
+def _resolve_mode(args: argparse.Namespace) -> str:
+    """Determine which pipeline workflow(s) to run from CLI arguments."""
+    if args.mode != "auto":
+        return args.mode
+
+    has_ea_args = args.enrollment is not None or args.attendance is not None
+    has_perf_args = args.performance is not None or args.aggregated_metrics is not None
+
+    if has_ea_args and has_perf_args:
+        return "all"
+    if has_perf_args:
+        return "performance"
+    if has_ea_args:
+        return "enrollment-attendance"
+
+    has_default_ea = DEFAULT_ENROLLMENT_PATH.exists() and DEFAULT_ATTENDANCE_PATH.exists()
+    has_default_perf = DEFAULT_PERFORMANCE_PATH.exists() and DEFAULT_AGGREGATED_METRICS_PATH.exists()
+    if has_default_ea and has_default_perf:
+        return "all"
+    if has_default_perf:
+        return "performance"
+    return "enrollment-attendance"
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Parse CLI arguments and run the EDA & Visualization pipeline."""
+    """Parse CLI arguments and run the requested EDA & Visualization workflow(s)."""
     args = build_parser().parse_args(argv)
+    mode = _resolve_mode(args)
+    outputs: Dict[str, Path] = {}
+
     try:
-        outputs = run_pipeline(
-            enrollment_path=args.enrollment,
-            attendance_path=args.attendance,
-            output_dir=args.output_dir,
-            expected_daily_hours=args.expected_hours,
-            top_n=args.top_n,
-            data_note=args.data_note,
-        )
+        if mode in ("enrollment-attendance", "all"):
+            ea_outputs = run_pipeline(
+                enrollment_path=args.enrollment or DEFAULT_ENROLLMENT_PATH,
+                attendance_path=args.attendance or DEFAULT_ATTENDANCE_PATH,
+                output_dir=args.output_dir,
+                expected_daily_hours=args.expected_hours,
+                top_n=args.top_n,
+                data_note=args.data_note,
+            )
+            outputs.update(ea_outputs)
+
+        if mode in ("performance", "all"):
+            perf_outputs = run_performance_pipeline(
+                performance_path=args.performance or DEFAULT_PERFORMANCE_PATH,
+                aggregated_metrics_path=args.aggregated_metrics or DEFAULT_AGGREGATED_METRICS_PATH,
+                output_dir=args.output_dir,
+                pass_threshold=args.pass_threshold,
+                low_exams_n=args.low_exams_n,
+                data_note=args.data_note,
+            )
+            outputs.update(perf_outputs)
     except (FileNotFoundError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
