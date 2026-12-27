@@ -2,10 +2,10 @@
 
 **Client:** Shiksha Sahyog Foundation  
 **Team:** Team-epsilon · EDA & Visualization (Reporting & Storytelling)  
-**Tickets Consolidated:** `DA-0002-W5-01`, `DA-0002-W5-02`, `DA-0002-W5-03`  
-**Generated:** 2026-12-21
+**Tickets Consolidated:** `DA-0002-W5-01`, `DA-0002-W5-02`, `DA-0002-W5-03`, `DA-0002-W5-04`  
+**Generated:** 2026-12-25
 
-> **Note:** Generated from temporary synthetic sample data because Day 3 cleaned_enrollment.csv and cleaned_attendance.csv from data_analytics_pipeline/ are not yet in the repository. Re-run python src/main.py once the pipeline outputs are available. | Generated from temporary synthetic sample data because Day 3/4 cleaned_performance.csv and aggregated_metrics.csv from data_analytics_pipeline/ are not yet in the repository. Re-run python src/main.py --mode performance once the pipeline outputs are available.
+> **Note:** Generated from temporary synthetic sample data because upstream CSVs from data_analytics_pipeline/ are not yet in the repository. Re-run python src/main.py once pipeline outputs are available.
 
 ## Introduction
 
@@ -14,6 +14,7 @@ This report consolidates student **enrollment**, **monthly attendance**, and **a
 ### Contents
 
 - [Executive Summary & Key Aggregated Metrics](#executive-summary--key-aggregated-metrics)
+- [School Category Performance Comparison](#school-category-performance-comparison)
 - [1. Student Enrollment Analysis](#1-student-enrollment-analysis)
 - [2. Monthly Attendance Analysis](#2-monthly-attendance-analysis)
 - [3. Low-Attendance Schools](#3-low-attendance-schools-top-3-lowest)
@@ -50,6 +51,15 @@ This report consolidates student **enrollment**, **monthly attendance**, and **a
 | SCH02 | 4.83 | 65.00% | 120 |
 | SCH03 | 3.83 | 42.00% | 110 |
 | SCH04 | 6.33 | 84.00% | 135 |
+
+### Visualization: Aggregated School Metrics Overview
+
+![Aggregated School Metrics Overview](charts/aggregated_metrics_overview.png)
+
+### School Category Performance Comparison
+
+_No optional school-category column (`school_category`, `category`, or `school_type`) was found in the current `aggregated_metrics.csv`. When that column is added, this section automatically displays category-level pass-rate and attendance comparisons._
+
 
 ---
 
@@ -154,9 +164,9 @@ This report consolidates student **enrollment**, **monthly attendance**, and **a
 
 ## 5. Student Performance Analysis (`DA-0002-W5-02`)
 
-**Ticket:** `DA-0002-W5-02` · **Updated:** 2026-12-21
+**Ticket:** `DA-0002-W5-02` · **Updated:** 2026-12-25
 
-> **Note:** Generated from temporary synthetic sample data because Day 3/4 cleaned_performance.csv and aggregated_metrics.csv from data_analytics_pipeline/ are not yet in the repository. Re-run python src/main.py --mode performance once the pipeline outputs are available.
+> **Note:** Generated from temporary synthetic sample data because upstream CSVs from data_analytics_pipeline/ are not yet in the repository. Re-run python src/main.py once pipeline outputs are available.
 
 > **Methodology:** Normalized score is `(score / max_score) * 100`. Pass rate uses a configurable threshold of **40%** because `cleaned_performance.csv` does not include an explicit pass/fail column.
 
@@ -245,8 +255,8 @@ This report consolidates student **enrollment**, **monthly attendance**, and **a
 
 Bringing enrollment, attendance, and assessment data together shows clear school-level and subject-level opportunities to improve rural student outcomes:
 
-- **1. Launch targeted attendance recovery programs:** Prioritize community outreach, parent check-ins, and transport/schedule barrier audits at the lowest-attendance schools (`SCH03` (47.92%), `SCH02` (60.42%), `SCH04` (79.17%)).
-- **2. Strengthen academic remediation for weak subjects:** Introduce focused tutoring, learning aids, and teacher coaching for **`English`** (lowest average at 49.62% (pass rate: 62.50%)), with extra focus on `SCH03` (37.00% avg. score).
+- **1. Launch targeted attendance recovery programs:** Prioritize community outreach, parent check-ins, and transport/schedule barrier audits at the lowest-attendance schools (`SCH03` (47.9%), `SCH02` (60.4%), `SCH04` (79.2%)).
+- **2. Strengthen academic remediation for weak subjects:** Introduce focused tutoring, learning aids, and teacher coaching for **`English`** (lowest average at 49.62%, pass rate: 62.50%), with extra focus on `SCH03` (37.00% avg. score).
 - **3. Replicate high-performing school practices & track KPIs jointly:** Because attendance hours show a **positive** relationship with exam scores (`r = 1.00`), document and scale engagement practices from `SCH01` (78.75% avg. score) while tracking `aggregated_metrics.csv` KPIs monthly for donor reporting.
 
 ---
@@ -261,3 +271,4 @@ Bringing enrollment, attendance, and assessment data together shows clear school
 | Exam Score Distribution | Section 5 — Performance | [performance_distribution.png](charts/performance_distribution.png) | Included |
 | School Performance Comparison | Section 5 — Performance | [school_performance_comparison.png](charts/school_performance_comparison.png) | Included |
 | Attendance vs. Exam Score Scatter | Section 5 — Performance | [attendance_vs_performance.png](charts/attendance_vs_performance.png) | Included |
+| Aggregated School Metrics Overview | Executive Summary — Aggregated KPIs | [aggregated_metrics_overview.png](charts/aggregated_metrics_overview.png) | Included |
