@@ -25,6 +25,7 @@ from explore import (  # noqa: E402
 from main import main  # noqa: E402
 from visualize import (  # noqa: E402
     PERFORMANCE_SECTION_START,
+    consolidate_final_report,
     create_attendance_heatmap,
     create_attendance_trend,
     create_attendance_vs_performance_scatter,
@@ -530,6 +531,106 @@ class TestEdaVisualization(unittest.TestCase):
         )
         self.assertEqual(compute_performance_stats(empty_perf)["total_records"], 0)
         self.assertTrue(merge_attendance_and_performance(empty_perf, empty_metrics).empty)
+
+    def test_consolidate_full_pipeline_and_idempotency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            e_path, a_path = _write_sample_csvs(tmp_path)
+            p_path, m_path = _write_sample_performance_csvs(tmp_path)
+            out_dir = tmp_path / "out"
+
+            # Full recalculation + consolidation with all 4 CSVs
+            rc = main(
+                [
+                    "--mode",
+                    "consolidate",
+                    "--enrollment",
+                    str(e_path),
+                    "--attendance",
+                    str(a_path),
+                    "--performance",
+                    str(p_path),
+                    "--aggregated-metrics",
+                    str(m_path),
+                    "--output-dir",
+                    str(out_dir),
+                ]
+            )
+            self.assertEqual(rc, 0)
+
+            report_path = out_dir / "final_report.md"
+            first_pass = report_path.read_text(encoding="utf-8")
+
+            for required in (
+                "# Rural Education Impact Dashboard — Final Insight Report",
+                "## Introduction",
+                "## Executive Summary & Key Aggregated Metrics",
+                "### Key School KPIs (`aggregated_metrics.csv`)",
+                "## 1. Student Enrollment Analysis",
+                "## 2. Monthly Attendance Analysis",
+                "## 5. Student Performance Analysis",
+                "## 6. Summary & Strategic Recommendations",
+                "## Visualizations Index",
+                "**1. Launch targeted attendance recovery programs:**",
+                "**2. Strengthen academic remediation for weak subjects:**",
+                "**3. Replicate high-performing school practices & track KPIs jointly:**",
+                "`English`",
+                "`SCH02`",
+            ):
+                self.assertIn(required, first_pass)
+
+            # Re-running consolidate on the existing report (without CSVs) is idempotent
+            _, missing = consolidate_final_report(
+                report_path=report_path,
+                charts_dir=out_dir / "charts",
+            )
+            self.assertEqual(missing, [])
+            second_pass = report_path.read_text(encoding="utf-8")
+            self.assertEqual(first_pass.count("## Introduction"), 1)
+            self.assertEqual(second_pass.count("## Introduction"), 1)
+            self.assertEqual(second_pass.count("## 1. Student Enrollment Analysis"), 1)
+            self.assertEqual(second_pass.count("## 5. Student Performance Analysis"), 1)
+            self.assertEqual(second_pass.count("## 6. Summary & Strategic Recommendations"), 1)
+            self.assertEqual(second_pass.count("## Visualizations Index"), 1)
+
+            # All 6 chart links resolve and are marked Included
+            self.assertEqual(second_pass.count("| Included |"), 6)
+
+    def test_consolidate_missing_report_and_missing_chart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # Missing both CSVs and existing final_report.md -> clean error exit 1
+            rc = main(["--mode", "consolidate", "--output-dir", str(tmp_path / "empty_out")])
+            self.assertEqual(rc, 1)
+
+            # Missing chart file is flagged cleanly without crashing
+            out_dir = tmp_path / "out"
+            e_path, a_path = _write_sample_csvs(tmp_path)
+            p_path, m_path = _write_sample_performance_csvs(tmp_path)
+            self.assertEqual(
+                main(
+                    [
+                        "--enrollment",
+                        str(e_path),
+                        "--attendance",
+                        str(a_path),
+                        "--performance",
+                        str(p_path),
+                        "--aggregated-metrics",
+                        str(m_path),
+                        "--output-dir",
+                        str(out_dir),
+                    ]
+                ),
+                0,
+            )
+            (out_dir / "charts" / "attendance_heatmap.png").unlink()
+            report_path, missing = consolidate_final_report(
+                report_path=out_dir / "final_report.md",
+                charts_dir=out_dir / "charts",
+            )
+            self.assertEqual(missing, ["attendance_heatmap.png"])
+            self.assertIn("| Missing |", report_path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
